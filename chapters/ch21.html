@@ -1,0 +1,432 @@
+<h1>บทที่ 21 การถดถอยไม่อิงพารามิเตอร์และ Spline (Nonparametric Regression and Splines)</h1>
+<p class="lede">Local polynomial regression, linear smoother, การเลือกระดับการปรับเรียบ, polynomial spline และ penalized spline พร้อมการใช้กับอัตราดอกเบี้ยและ forward rate</p>
+<p><button class="runall">▶ รันทุกเซลล์ในบทนี้</button></p>
+
+<div class="objectives"><b>จุดประสงค์การเรียนรู้</b>
+<ul>
+<li>แยกความแตกต่างของการถดถอยเชิงเส้น ไม่เชิงเส้นแบบอิงพารามิเตอร์ และไม่อิงพารามิเตอร์ได้</li>
+<li>อธิบาย local polynomial regression และผลของ bandwidth ต่อความเอนเอียงและความแปรปรวนได้</li>
+<li>คำนวณ smoother matrix, effective number of parameters, AIC, CV และ GCV ได้</li>
+<li>สร้าง linear, quadratic และ \(p\)th-degree spline จาก plus function ได้</li>
+<li>ปรับ penalized spline และเลือกพารามิเตอร์การลงโทษด้วย GCV หรือ REML ได้</li>
+</ul></div>
+
+<h2>21.1 บทนำ</h2>
+<p>การถดถอยประมาณค่าคาดหมายมีเงื่อนไขของตัวแปรตามเมื่อกำหนดตัวแปรทำนาย ค่าคาดหมายมีเงื่อนไขนี้เรียกว่า ฟังก์ชันการถดถอย (regression function) และเป็นตัวพยากรณ์ที่ดีที่สุด เพราะทำให้ค่าคาดหมายของกำลังสองของความคลาดเคลื่อนต่ำที่สุด การถดถอยแบ่งได้สามประเภท</p>
+<table class="t">
+<tr><th>ประเภท</th><th>รูปแบบของฟังก์ชันการถดถอย</th><th>ตัวอย่าง</th></tr>
+<tr><td>เชิงเส้น (linear)</td><td>เป็นฟังก์ชันเชิงเส้นของพารามิเตอร์</td><td>\(\beta_0+\beta_1x\)</td></tr>
+<tr><td>ไม่เชิงเส้นแบบอิงพารามิเตอร์ (nonlinear parametric)</td><td>ไม่เชิงเส้น แต่ทราบรูปแบบของฟังก์ชัน</td><td>ตัวแบบ Nelson–Siegel</td></tr>
+<tr><td>ไม่อิงพารามิเตอร์ (nonparametric)</td><td>ไม่กำหนดรูปแบบล่วงหน้า ให้ข้อมูลเป็นตัวกำหนด</td><td>local polynomial, spline</td></tr>
+</table>
+<p>การถดถอยไม่อิงพารามิเตอร์ใช้เมื่อทราบหรือคาดว่าฟังก์ชันการถดถอยเป็นเส้นโค้ง แต่ไม่มีตัวแบบของเส้นโค้งนั้น วิธีที่ใช้แพร่หลายที่สุดคือ local polynomial regression และ spline ทั้งสองวิธีมักให้ค่าประมาณใกล้เคียงกัน local polynomial เข้าใจง่ายกว่าเล็กน้อย ส่วน spline ใช้ในคณิตศาสตร์หลายสาขาและใช้เป็นส่วนประกอบของตัวแบบที่ซับซ้อนได้</p>
+
+<h3>ตัวอย่างนำ: ตัวแบบของอัตราดอกเบี้ยระยะสั้น</h3>
+<p>ตัวแบบการเปลี่ยนแปลงของอัตราดอกเบี้ยระยะสั้นจำเป็นต่อการกำหนดราคาอนุพันธ์อัตราดอกเบี้ย ตัวแบบที่ใช้กันทั่วไปคือ</p>
+<div class="formula">$$\Delta r_t=\mu(r_{t-1})+\sigma(r_{t-1})\epsilon_t\tag{21.1}$$</div>
+<p>โดย \(\Delta r_t=r_t-r_{t-1}\) และ \(\epsilon_t\sim N(0,1)\) \(\mu(\cdot)\) คือ drift function ส่วน \(\sigma(\cdot)\) คือ volatility function หรือ diffusion function ตัวแบบอย่างง่ายที่สุดกำหนดให้ทั้งสองเป็นค่าคงที่ ตัวแบบ CKLS กำหนด \(\mu(r)=\beta(r-\alpha)\) และ \(\sigma(r)=\theta r^\gamma\) โดย \(\alpha&gt;0\), \(\beta&lt;0\), \(\theta&gt;0\) ซึ่งกลับสู่ค่าเฉลี่ย \(\alpha\) บทนี้ประมาณ \(\mu(\cdot)\) และ \(\sigma(\cdot)\) โดยไม่อิงพารามิเตอร์ ผลที่ได้ใช้ตรวจว่าตัวแบบอิงพารามิเตอร์ใดเหมาะกับข้อมูล และใช้แทนได้หากไม่มีตัวแบบใดเหมาะ</p>
+<p>จาก (21.1) \(E(\Delta r_t\mid r_{t-1})=\mu(r_{t-1})\) และ \(\operatorname{Var}(\Delta r_t\mid r_{t-1})=\sigma^2(r_{t-1})\) จึงประมาณเป็นสองขั้น</p>
+<ol>
+<li>ถดถอย \(\Delta r_t\) บน \(r_{t-1}\) ได้ \(\hat\mu(\cdot)\)</li>
+<li>ถดถอยกำลังสองของ residual \(\{\Delta r_t-\hat\mu(r_{t-1})\}^2\) บน \(r_{t-1}\) ได้ \(\hat\sigma^2(\cdot)\)</li>
+</ol>
+<p>ข้อมูลคือผลตอบแทนปราศจากความเสี่ยงรายเดือน (<code>Capm$rf</code>) หน่วยร้อยละ ซึ่งเท่ากับ 1/12 ของอัตราต่อปี ฟังก์ชัน <code>locpoly()</code> ให้ค่าประมาณบน grid 401 จุด จึงใช้ <code>spline()</code> ประมาณค่าในช่วงที่ค่า \(r_{t-1}\) ของข้อมูลก่อนคำนวณ residual</p>
+<div class="rcell" data-title="Fig. 21.1 ผลตอบแทนปราศจากความเสี่ยงและค่าประมาณ local linear" data-w="820" data-h="640"><textarea>
+library(Ecdat); library(KernSmooth); data(Capm)
+rf <- Capm$rf; n <- length(rf)
+year <- seq(1960.125, 2003, length = n)
+diffrf <- diff(rf); rf_lag <- rf[1:(n-1)]
+ll_mu <- locpoly(rf_lag, diffrf, bandwidth = dpill(rf_lag, diffrf))
+muhat <- spline(ll_mu$x, ll_mu$y, xout = rf_lag)$y
+epsilon_sqr <- (diffrf - muhat)^2
+ll_sig <- locpoly(rf_lag, epsilon_sqr, bandwidth = dpill(rf_lag, epsilon_sqr))
+c(h_drift = dpill(rf_lag, diffrf), h_volatility = dpill(rf_lag, epsilon_sqr))
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+plot(year, rf, ylab = "return", main = "(a)", type = "l")
+plot(year[2:n], diffrf, ylab = "change in return", main = "(b)", type = "l", xlab = "year")
+plot(rf_lag, diffrf, ylab = "change in return", xlab = "return", main = "(c)", cex = 0.7)
+lines(ll_mu, lwd = 4, col = "red")
+plot(rf_lag, epsilon_sqr, xlab = "return", ylab = "squared residual", main = "(d)", cex = 0.7)
+lines(ll_sig, lwd = 4, col = "red")
+</textarea></div>
+<p>เส้นสีแดงใน (c) คือค่าประมาณของ \(\mu(\cdot)\) และใน (d) คือค่าประมาณของ \(\sigma^2(\cdot)\) ตัวอย่าง 21.2 จะกลับมาวิเคราะห์ข้อมูลชุดนี้โดยละเอียด</p>
+
+<h2>21.2 Local polynomial regression</h2>
+<p>หลักการคือ ฟังก์ชันเรียบประมาณได้ในบริเวณแคบ ๆ ด้วยพหุนามดีกรีต่ำ สมมติมีตัวอย่าง \((X_i,Y_i)\), \(i=1,\dots,n\) และ \(E(Y\mid X=x)=\mu(x)\) โดย \(\mu\) เป็นฟังก์ชันเรียบ การประมาณทำทีละจุดบน grid \(x_1,\dots,x_M\) ที่จุด \(x_\ell\) ปรับพหุนามดีกรี \(p\) ด้วยข้อมูลที่อยู่ใกล้ \(x_\ell\) โดยหาค่า \(\beta\) ที่ทำให้ kernel-weighted sum of squares ต่ำที่สุด</p>
+<div class="formula">$$\sum_{i=1}^n\Big[Y_i-\big\{\beta_0+\beta_1(X_i-x_\ell)+\cdots+\beta_p(X_i-x_\ell)^p\big\}\Big]^2K\Big(\frac{X_i-x_\ell}{h}\Big)\tag{21.2}$$</div>
+<p>แล้วให้ \(\hat\mu(x_\ell)=\hat\beta_0\) เพราะพหุนามมีค่าเท่ากับ \(\beta_0\) ที่ \(x=x_\ell\) ฟังก์ชัน \(K\) เรียกว่า <b>kernel</b> เป็นฟังก์ชันความหนาแน่นที่สมมาตรรอบ 0 และลดลงเมื่อ \(|x|\) เพิ่มขึ้น เช่น ความหนาแน่นปกติ น้ำหนักจึงลดลงเมื่อ \(X_i\) ห่างจาก \(x_\ell\) พารามิเตอร์ \(h\) เรียกว่า <b>bandwidth</b> ค่า \(h\) ยิ่งมาก ยิ่งใช้ข้อมูลมาก กรณี \(p=1\) เรียกว่า local linear regression</p>
+<div class="rcell" data-title="Fig. 21.2 การประมาณแบบ local linear ที่จุด x₀ (ข้อมูลจำลอง)" data-h="440" data-params='[{"name":"x0","label":"x₀","min":0.02,"max":0.98,"step":0.02,"value":0.32},{"name":"h","label":"h","min":0.02,"max":0.4,"step":0.01,"value":0.05}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, 0.2)
+x0 <- {{x0}}; h <- {{h}}
+loclin <- function(x0) { w <- dnorm((x - x0)/h); coef(lm(y ~ I(x - x0), weights = w)) }
+b <- loclin(x0)
+plot(x, y, pch = 8, cex = 0.7, ylim = c(1.9, 5.2))
+g <- seq(0, 1, length = 201); lines(g, sapply(g, function(z) loclin(z)[1]), lwd = 2)
+lines(g, 1.9 + 0.7*dnorm((g - x0)/h)/dnorm(0), lty = 2, col = "blue", lwd = 2)
+u <- pmin(pmax(x0 + c(-2, 2)*h, 0), 1); lines(u, b[1] + b[2]*(u - x0), col = "red", lwd = 3)
+points(x0, b[1], pch = "+", cex = 3, col = "red")
+legend("topright", c("local linear fit", "line at x0", "kernel weight"), col = c("black", "red", "blue"), lty = c(1, 1, 2), lwd = 2)
+c(mu_hat = unname(b[1]), true_mu = 3.6 + 0.1*x0 + sin(5*x0^1.5), h_dpi = dpill(x, y))
+</textarea></div>
+<p>เลื่อน \(x_0\) เพื่อดูการประมาณทีละจุด เส้นสีดำเกิดจากการเชื่อมค่าประมาณที่ทุกจุดบน grid</p>
+
+<h3>การเลือก bandwidth</h3>
+<p>\(h\) เป็น smoothing parameter ซึ่งกำหนดความเรียบของ \(\hat\mu\) ค่าที่มากเกินไปทำให้การประมาณด้วยพหุนามไม่ดี และค่าประมาณมีความเอนเอียงสูง ค่าที่น้อยเกินไปทำให้ใช้ข้อมูลน้อย และค่าประมาณมีความแปรปรวนสูง \(h\) ที่ดีทำให้ mean squared error ซึ่งเท่ากับความแปรปรวนบวกกำลังสองของความเอนเอียง มีค่าต่ำที่สุด</p>
+<div class="rcell" data-title="ความเอนเอียงและความแปรปรวนตาม h (คำนวณจากฟังก์ชันที่ทราบค่าจริง)" data-h="380" data-params='[{"name":"sig","label":"σ ของ noise","min":0.05,"max":1,"step":0.05,"value":0.2},{"name":"n","label":"n","min":50,"max":200,"step":25,"value":75}]'><textarea>
+n <- {{n}}; sig <- {{sig}}; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5)
+# smoother matrix ของ local linear regression
+llH <- function(x, h) t(sapply(x, function(x0) {
+  w <- dnorm((x - x0)/h); X <- cbind(1, x - x0); solve(crossprod(X*w, X), t(X*w))[1, ] }))
+hs <- exp(seq(log(1.5/n), log(0.4), length = 30))
+r <- sapply(hs, function(h) { H <- llH(x, h); c(bias2 = mean((H %*% mu - mu)^2), var = sig^2*sum(H^2)/n) })
+mse <- colSums(r)
+matplot(hs, cbind(t(r), mse), type = "l", lty = c(2, 3, 1), lwd = 2, col = c("blue", "red", "black"), log = "x",
+        ylim = c(0, min(4*min(mse), max(mse))), xlab = "h", ylab = "average over x")
+legend("top", c("squared bias", "variance", "MSE"), lty = c(2, 3, 1), lwd = 2, col = c("blue", "red", "black"))
+abline(v = hs[which.min(mse)], lty = 3); c(h_opt = hs[which.min(mse)], min_MSE = min(mse))
+</textarea></div>
+<p>เมื่อ noise เพิ่มขึ้น \(h\) ที่เหมาะสมมากขึ้น เมื่อ \(n\) เพิ่มขึ้น \(h\) ที่เหมาะสมลดลง</p>
+<p>ในทางปฏิบัติ ไม่ทราบความเอนเอียงและความแปรปรวน จึงต้องประมาณ วิธี <b>direct plug-in (dpi)</b> ประมาณ mean integrated squared error (MISE)</p>
+<div class="formula">$$E\Big[\int_{\min(X_i)}^{\max(X_i)}\{\mu(x)-\hat\mu(x)\}^2dx\Big]\tag{21.3}$$</div>
+<p>แล้วเลือก \(h\) ที่ทำให้ค่าประมาณของ MISE ต่ำที่สุด ฟังก์ชัน <code>dpill()</code> ใช้วิธีนี้กับ local linear regression</p>
+<p>ตัวประมาณแบบไม่อิงพารามิเตอร์เรียกอีกอย่างว่า <b>smoother</b> เพราะขจัด noise ในข้อมูล bandwidth ที่เล็กเกินไปทำให้เกิด overfitting (undersmoothing) bandwidth ที่ใหญ่เกินไปทำให้เกิด underfitting (oversmoothing)</p>
+<div class="rcell" data-title="Fig. 21.3 ผลของ bandwidth (ข้อมูลจำลอง)" data-h="420" data-params='[{"name":"m","label":"ตัวคูณของ dpi","min":0.3,"max":5,"step":0.1,"value":3}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, 0.2)
+h0 <- dpill(x, y); m <- {{m}}
+fit <- function(h) locpoly(x, y, bandwidth = h)
+ase <- function(h) { f <- fit(h); mean((approx(f$x, f$y, x)$y - mu)^2) }
+plot(x, y); lines(fit(h0), lwd = 3)
+lines(fit(m*h0), lwd = 3, col = "red", lty = 2); lines(fit(h0/3), lwd = 2, col = "blue", lty = 4); lines(x, mu, col = "gray50")
+legend("topright", c("dpi", paste0(m, "*dpi"), "dpi/3", "true"), col = c("black", "red", "blue", "gray50"), lty = c(1, 2, 4, 1), lwd = 2)
+c(h_dpi = h0, ratio_m = ase(m*h0)/ase(h0), ratio_third = ase(h0/3)/ase(h0))
+</textarea></div>
+<p>อัตราส่วนในผลลัพธ์คือ average squared error \(n^{-1}\sum\{\hat\mu(X_i)-\mu(X_i)\}^2\) เทียบกับการใช้ dpi ในแบบเรียน อัตราส่วนของ 3×dpi และ dpi/3 คือ 1.34 และ 2.27 ข้อมูลจำลองในเซลล์นี้เป็นคนละชุด ค่าจึงต่างกัน</p>
+<p>นอกจาก dpi ยังเลือก bandwidth ได้โดยทำให้ AIC หรือ GCV ต่ำที่สุด (หัวข้อ 21.3)</p>
+
+<h3>ตัวอย่าง 21.1 การประมาณ forward rate ด้วย local polynomial</h3>
+<p>ข้อมูล <code>strips</code> คือราคา STRIPS ณ 31 ธันวาคม 1995 จำนวน 117 อายุ ราคาของพันธบัตร zero-coupon คิดเป็นร้อยละของมูลค่าหน้าตั๋วคือ \(100\exp\{-\int_0^Tf(s)\,ds\}\) โดย \(f\) คือ forward rate ดังนั้น</p>
+<div class="formula">$$-\log(\text{price})+\log(100)=\int_0^Tf(s)\,ds$$</div>
+<p>ด้านซ้ายคือค่าประมาณของ integrated forward rate อนุพันธ์อันดับหนึ่งของค่านี้คือ forward rate <code>locfit()</code> ที่กำหนด <code>deriv = 1</code> และ <code>deg = 3</code> ประมาณอนุพันธ์อันดับหนึ่งด้วยพหุนามเฉพาะที่ดีกรีสาม เซลล์นี้เทียบกับตัวแบบอิงพารามิเตอร์ Nelson–Siegel และค่า empirical forward rate</p>
+<div class="rcell" data-title="Fig. 21.4 forward rate สามแบบ" data-h="440"><textarea>
+library(locfit)
+ord <- order(strips$T); Tm <- strips$T[ord]; price <- strips$price[ord]; n <- length(Tm)
+Int_F <- -log(price) + log(100)
+fit_loc <- locfit(Int_F ~ Tm, deriv = 1, deg = 3)
+NelsonSiegel <- function(theta) {           # f = forward rate, int_f = integrated forward rate
+  f <- theta[1] + (theta[2] + theta[3]*Tm)*exp(-theta[4]*Tm)
+  int_f <- theta[1]*Tm - theta[2]/theta[4]*(exp(-theta[4]*Tm) - 1) -
+    theta[3]*(Tm*exp(-theta[4]*Tm)/theta[4] + (exp(-theta[4]*Tm) - 1)/theta[4]^2)
+  list(f = f, int_f = int_f)
+}
+fit_NS <- optim(c(0.05, 0.001, 0.001, 0.08), function(th) sum((Int_F - NelsonSiegel(th)$int_f)^2),
+                control = list(maxit = 30000, reltol = 1e-10))
+NS_yhat <- NelsonSiegel(fit_NS$par)$f; emp <- diff(Int_F)/diff(Tm)
+plot(Tm[2:n], emp, ylim = c(0.025, 0.075), xlab = "T", ylab = "Forward rate")
+lines(fit_loc, col = "red", lwd = 3); lines(Tm, NS_yhat, col = "blue", lwd = 3, lty = 4)
+legend("bottomleft", c("local cubic", "Nelson-Siegel", "Empirical"), lty = c(1, 4, NA), pch = c(NA, NA, 1), col = c("red", "blue", "black"), lwd = c(3, 3, NA))
+seg <- cut(Tm[-1], c(0, 3, 5, 15, 25, 30))
+round(1e4*rbind(NelsonSiegel = tapply(NS_yhat[-1] - emp, seg, mean), local_cubic = tapply(predict(fit_loc, Tm[-1]) - emp, seg, mean)), 1)
+</textarea></div>
+<p>ตารางคือค่าเฉลี่ยของผลต่างระหว่างค่าประมาณกับ empirical forward rate หน่วย basis point แยกตามช่วงอายุ ตัวแบบ Nelson–Siegel ประมาณสูงเกินไปเมื่อ \(5&lt;T&lt;15\) และ \(T&gt;25\) และต่ำเกินไปเมื่อ \(T&lt;3\) และ \(15&lt;T&lt;25\) ส่วน local cubic มีความเอนเอียงน้อยกว่ามาก</p>
+
+<h3>21.2.1 Lowess และ loess</h3>
+<p>Loess และ lowess ซึ่งเป็นรุ่นก่อนหน้า เป็น local polynomial smoother ที่ bandwidth เปลี่ยนตามตำแหน่ง และควบคุมด้วยพารามิเตอร์ <b>span</b> คือสัดส่วนของข้อมูลที่ใช้ประมาณที่แต่ละจุด ถ้า span ไม่เกิน 1 bandwidth \(h(x,\text{span})\) จะปรับให้ข้อมูลจำนวน span × 100% มีน้ำหนักไม่เป็นศูนย์</p>
+<p>เมื่อ span = 1 ทุกจุดใช้ข้อมูลทั้งหมด แต่ข้อมูลที่อยู่ห่างที่สุดยังได้น้ำหนักต่ำ ค่าประมาณจากตัวอย่างขนาดเล็กจึงอาจเรียบไม่พอ จึงนิยาม span ที่มากกว่า 1 ด้วย</p>
+<div class="formula">$$h(x,\text{span})=\text{span}\times h(x,1)$$</div>
+<p>เมื่อ span → ∞ น้ำหนักทุกค่าลู่เข้าสู่ค่าคงที่ \(K(0)\) และ loess ลู่เข้าสู่การถดถอยพหุนามสามัญ</p>
+<div class="rcell" data-title="ผลของ span ต่อ loess (อัตราดอกเบี้ย)" data-h="400" data-params='[{"name":"span","label":"span","min":0.1,"max":5,"step":0.1,"value":0.5},{"name":"deg","label":"ดีกรี","min":1,"max":2,"step":1,"value":1}]'><textarea>
+rf <- Capm$rf; n <- length(rf); diffrf <- diff(rf); rf_lag <- rf[1:(n-1)]
+f <- loess(diffrf ~ rf_lag, span = {{span}}, degree = {{deg}})
+pf <- lm(diffrf ~ poly(rf_lag, {{deg}})); g <- data.frame(rf_lag = seq(min(rf_lag), max(rf_lag), length = 200))
+plot(rf_lag, diffrf, cex = 0.6, col = "gray50", ylim = c(-0.3, 0.3)); abline(h = 0, lty = 3)
+lines(g$rf_lag, predict(f, g), col = "red", lwd = 3); lines(g$rf_lag, predict(pf, g), col = "blue", lty = 2, lwd = 2)
+legend("bottomleft", c("loess", "polynomial regression"), col = c("red", "blue"), lty = 1:2, lwd = 2)
+c(effective_parameters = f$enp, max_abs_difference = max(abs(predict(f, g) - predict(pf, g))))
+</textarea></div>
+
+<h2>21.3 Linear smoother</h2>
+<p>Local polynomial regression และ penalized spline เป็นตัวอย่างของ <b>linear smoother</b> ซึ่งมี smoother matrix \(\boldsymbol H\) ขนาด \(n\times n\) ที่ไม่ขึ้นกับ \(\boldsymbol Y\) โดย</p>
+<div class="formula">$$\hat{\boldsymbol Y}=\boldsymbol H\boldsymbol Y\tag{21.4}$$</div>
+<div class="formula">$$\hat Y_i=\sum_{j=1}^nH_{ij}Y_j,\qquad i=1,\dots,n\tag{21.5}$$</div>
+<p>\(\boldsymbol H\) ขึ้นกับ smoothing parameter ซึ่งเขียนแทนด้วย \(\lambda\) (สำหรับ local polynomial คือ bandwidth) จึงเขียนเป็น \(\boldsymbol H(\lambda)\) เมทริกซ์นี้เทียบได้กับ hat matrix ของการถดถอยเชิงเส้น และมักเรียกว่า hat matrix เช่นกัน</p>
+
+<h3>21.3.1 Smoother matrix และ effective degrees of freedom</h3>
+<p>ในตัวแบบอิงพารามิเตอร์ จำนวนพารามิเตอร์บอกความสามารถของตัวแบบในการปรับเข้ากับข้อมูล ในการประมาณแบบไม่อิงพารามิเตอร์ ใช้ <b>effective number of parameters</b> หรือ effective degrees of freedom แทน จาก (21.5) สมาชิกแนวทแยง \(H(\lambda)_{ii}\) คือน้ำหนักของ \(Y_i\) ในการคำนวณ \(\hat Y_i\) จึงเป็น leverage ของข้อมูลนั้น ผลบวกของ leverage คือ</p>
+<div class="formula">$$p_{\text{eff}}=\sum_{i=1}^nH(\lambda)_{ii}=\operatorname{tr}\{\boldsymbol H(\lambda)\}\tag{21.6}$$</div>
+<p>\(p_{\text{eff}}\) ที่น้อยเกินไปทำให้ underfit และที่มากเกินไปทำให้ overfit residual sum of squares และค่าประมาณความแปรปรวนของ noise คือ</p>
+<div class="formula">$$\sum_{i=1}^n(Y_i-\hat Y_i)^2=\|\{\boldsymbol I-\boldsymbol H(\lambda)\}\boldsymbol Y\|^2\tag{21.7}$$</div>
+<div class="formula">$$\hat\sigma(\lambda)^2=\frac{\|\{\boldsymbol I-\boldsymbol H(\lambda)\}\boldsymbol Y\|^2}{n-p_{\text{eff}}}\tag{21.8}$$</div>
+<div class="rcell" data-title="Smoother matrix ของ local linear regression" data-w="820" data-h="380" data-params='[{"name":"h","label":"h","min":0.02,"max":0.5,"step":0.01,"value":0.06},{"name":"i","label":"แถว i","min":1,"max":75,"step":1,"value":30}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; y <- 3.6 + 0.1*x + sin(5*x^1.5) + rnorm(n, 0, 0.2)
+llH <- function(x, h) t(sapply(x, function(x0) {
+  w <- dnorm((x - x0)/h); X <- cbind(1, x - x0); solve(crossprod(X*w, X), t(X*w))[1, ] }))
+H <- llH(x, {{h}}); i <- {{i}}; peff <- sum(diag(H)); rss <- sum((y - H %*% y)^2)
+par(mfrow = c(1, 2))
+image(x, x, t(H)[, n:1], col = hcl.colors(30, "Blues", rev = TRUE), xlab = "column j", ylab = "row i (top = 1)", yaxt = "n", main = "H")
+plot(x, H[i, ], type = "h", xlab = "x_j", ylab = "weight", main = paste("weights in row", i)); points(x[i], H[i, i], pch = 19, col = "red")
+c(p_eff = peff, leverage_i = H[i, i], row_sum = sum(H[i, ]), sigma_hat = sqrt(rss/(n - peff)))
+</textarea></div>
+<p>ผลบวกของน้ำหนักในแต่ละแถวเท่ากับ 1 เสมอ เมื่อ \(h\) เพิ่ม \(p_{\text{eff}}\) ลดลงเข้าหา 2 ซึ่งเป็นจำนวนพารามิเตอร์ของเส้นตรง</p>
+
+<h3>21.3.2 AIC, CV และ GCV</h3>
+<p>AIC ของการถดถอยเชิงเส้นคือ \(n\log(\hat\sigma^2)+2(1+p)\) โดย \(1+p\) คือจำนวนพารามิเตอร์ สำหรับ linear smoother ใช้ \(p_{\text{eff}}\) แทน</p>
+<div class="formula">$$\text{AIC}(\lambda)=n\log\{\hat\sigma^2(\lambda)\}+2p_{\text{eff}}$$</div>
+<p>ค่าสถิติ cross-validation คือ</p>
+<div class="formula">$$\text{CV}(\lambda)=\sum_{i=1}^n\{Y_i-\hat Y_{-i}(\lambda)\}^2$$</div>
+<p>โดย \(\hat Y_{-i}(\lambda)\) คือ fitted value ที่ \(i\) ซึ่งคำนวณโดยตัดข้อมูลที่ \(i\) ออกเพื่อป้องกัน overfitting ส่วน generalized cross-validation คือ</p>
+<div class="formula">$$\text{GCV}(\lambda)=\frac{\|\boldsymbol Y-\hat{\boldsymbol Y}(\lambda)\|^2}{(n-p_{\text{eff}})^2}\tag{21.9}$$</div>
+<p>เลือก \(\lambda\) ที่ทำให้เกณฑ์ที่ใช้มีค่าต่ำที่สุด GCV คำนวณเร็วกว่า CV และใกล้เคียงกับ \(\text{CV}(\lambda)/n^2\) AIC และ GCV มักให้ระดับการปรับเรียบเกือบเท่ากัน และมีผลทางทฤษฎีรองรับ จึงเลือกใช้เกณฑ์ใดก็ได้ แต่ GCV ใช้แพร่หลายกว่าในการถดถอยไม่อิงพารามิเตอร์</p>
+<div class="rcell" data-title="เลือก h ด้วย AIC, CV และ GCV" data-w="820" data-h="560" data-params='[{"name":"sig","label":"σ ของ noise","min":0.05,"max":0.8,"step":0.05,"value":0.2},{"name":"seed","label":"seed","min":200,"max":230,"step":1,"value":212}]'><textarea>
+set.seed({{seed}})
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, {{sig}})
+hs <- exp(seq(log(0.02), log(0.4), length = 40))
+tab <- t(sapply(hs, function(h) {
+  H <- llH(x, h); e <- drop(y - H %*% y); p <- sum(diag(H)); rss <- sum(e^2)
+  c(h = h, p_eff = p, AIC = n*log(rss/(n - p)) + 2*p, CV_n2 = sum((e/(1 - diag(H)))^2)/n^2,   # สูตรลัดของการตัดข้อมูลทีละค่า
+    GCV = rss/(n - p)^2, ASE = mean((H %*% y - mu)^2)) }))
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+plot(hs, tab[, "p_eff"], type = "l", log = "x", xlab = "h", ylab = "p_eff")
+for (v in c("AIC", "CV_n2", "GCV")) { plot(hs, tab[, v], type = "l", log = "x", xlab = "h", ylab = v); abline(v = hs[which.min(tab[, v])], col = "red", lty = 2) }
+k <- c(AIC = which.min(tab[, "AIC"]), CV = which.min(tab[, "CV_n2"]), GCV = which.min(tab[, "GCV"]), best = which.min(tab[, "ASE"]))
+cbind(round(tab[k, c("h", "p_eff")], 3), ASE = signif(tab[k, "ASE"], 3)) -> r; rownames(r) <- names(k); r
+c(dpi = dpill(x, y))
+</textarea></div>
+<p>แถว <code>best</code> คือ \(h\) ที่ทำให้ average squared error ต่ำที่สุด ซึ่งคำนวณได้เฉพาะเมื่อทราบฟังก์ชันจริง ค่าที่เลือกผันแปรตามข้อมูล เช่น เมื่อ seed = 230 GCV เลือก \(h\) ที่เล็กเกินไป (เซลล์นี้ใช้ <code>llH()</code> จากเซลล์ก่อนหน้า)</p>
+
+<h2>21.4 Polynomial spline</h2>
+<p>Polynomial spline ใช้หลักการเดียวกับ local polynomial regression คือฟังก์ชันเรียบประมาณได้ในช่วงแคบด้วยพหุนามดีกรีต่ำ <b>Spline ดีกรี \(p\)</b> สร้างจากพหุนามดีกรี \(p\) หลายชิ้นต่อกันที่ตำแหน่งที่กำหนด เรียกว่า <b>knot</b> โดยมีอนุพันธ์ต่อเนื่องถึงอันดับ \(p-1\) ส่วนอนุพันธ์อันดับ \(p\) คงที่ระหว่าง knot และเปลี่ยนค่าแบบกระโดดได้ที่ knot</p>
+
+<h3>21.4.1 Linear spline ที่มี knot เดียว</h3>
+<p>ตัวอย่างคือ</p>
+<div class="formula">$$f(x)=\begin{cases}0.5+0.2x,&amp;x&lt;2\\-0.5+0.7x,&amp;x\ge2\end{cases}$$</div>
+<p>ที่ \(x=2\) ทั้งสองส่วนเท่ากับ 0.9 จึงต่อกัน จุด \(x=2\) คือ knot โดยทั่วไป linear spline ที่มี knot ที่ \(t\) กำหนดให้ \(s(x)=a+bx\) เมื่อ \(x&lt;t\) และ \(s(x)=c+dx\) เมื่อ \(x&gt;t\) ภายใต้เงื่อนไขความต่อเนื่อง</p>
+<div class="formula">$$a+bt=c+dt\tag{21.10}$$</div>
+<p>แก้หา \(c=a+(b-d)t\) แล้วแทนค่าจะได้</p>
+<div class="formula">$$s(x)=\begin{cases}a+bx,&amp;x&lt;t\\a+bx+(d-b)(x-t),&amp;x\ge t\end{cases}\tag{21.11}$$</div>
+<p>นิยาม \((y)_+=0\) เมื่อ \(y&lt;0\) และ \((y)_+=y\) เมื่อ \(y\ge0\) ฟังก์ชัน \((x-t)_+\) เรียกว่า <b>linear plus function</b> ที่มี knot ที่ \(t\) หรือ truncated line อนุพันธ์เท่ากับ 0 เมื่อ \(x&lt;t\) และ 1 เมื่อ \(x&gt;t\) เขียน spline ได้เป็น</p>
+<div class="formula">$$s(x)=a+bx+(d-b)(x-t)_+$$</div>
+<p>ฟังก์ชันนี้ทำให้ spline ต่อเนื่องที่ \(t\) โดยไม่ต้องกำหนดเงื่อนไขเพิ่ม</p>
+<div class="rcell" data-title="Fig. 21.5 linear spline และ linear plus function" data-w="820" data-h="360" data-params='[{"name":"t","label":"knot t","min":0.5,"max":3.5,"step":0.25,"value":2},{"name":"b","label":"ความชันซ้าย b","min":-1,"max":1,"step":0.1,"value":0.2},{"name":"d","label":"ความชันขวา d","min":-1,"max":1,"step":0.1,"value":0.7}]'><textarea>
+a <- 0.5; b <- {{b}}; d <- {{d}}; t <- {{t}}
+pp <- function(x, t) pmax(x - t, 0)
+x <- seq(0, 4, by = 0.01)
+par(mfrow = c(1, 2))
+plot(x, a + b*x + (d - b)*pp(x, t), type = "l", lwd = 2, ylab = "s(x)", main = "Linear spline")
+abline(v = t, lty = 3); abline(a, b, lty = 2, col = "gray50"); abline(a + (b - d)*t, d, lty = 2, col = "gray50")
+plot(x, pp(x, t), type = "l", lwd = 2, ylab = "", main = "Linear plus function"); lines(x, as.numeric(x > t), col = "red", lwd = 2, type = "s")
+legend("topleft", c("plus function", "derivative"), col = 1:2, lwd = 2)
+cat("s(t) =", a + b*t, "  c = a + (b - d)t =", a + (b - d)*t, "\n")
+</textarea></div>
+
+<h3>21.4.2 Linear spline ที่มีหลาย knot</h3>
+<p>ให้มี knot \(K\) จุด \(t_1&lt;\cdots&lt;t_K\) ถ้า \(s(x)=\beta_0+\beta_1x\) เมื่อ \(x&lt;t_1\) และอนุพันธ์อันดับหนึ่งเปลี่ยนไป \(b_k\) ที่ \(t_k\) จะเขียนได้เป็น</p>
+<div class="formula">$$s(x)=\beta_0+\beta_1x+b_1(x-t_1)_++b_2(x-t_2)_++\cdots+b_K(x-t_K)_+$$</div>
+<p>plus function แต่ละตัวต่อเนื่อง ผลบวกจึงต่อเนื่อง</p>
+
+<h3>21.4.3 Quadratic spline</h3>
+<p>linear spline ต่อเนื่องแต่หักมุมที่ knot เพราะอนุพันธ์อันดับหนึ่งเปลี่ยนแบบกระโดด <b>Quadratic spline</b> ต่อพหุนามกำลังสองเข้าด้วยกันโดยให้ทั้งฟังก์ชันและอนุพันธ์อันดับหนึ่งต่อเนื่อง จึงไม่มีมุมหัก นิยาม quadratic plus function</p>
+<div class="formula">$$(x-t)_+^2=\begin{cases}0,&amp;x&lt;t\\(x-t)^2,&amp;x\ge t\end{cases}$$</div>
+<p>\((x-t)_+^2\) หมายถึง \(\{(x-t)_+\}^2\) ไม่ใช่ \(\{(x-t)^2\}_+\) ซึ่งเท่ากับ \((x-t)^2\) อนุพันธ์อันดับหนึ่งและสองคือ \(2(x-t)_+\) และ \(2(x-t)_+^0\) โดย \((x-t)_+^0\) เท่ากับ 0 เมื่อ \(x&lt;t\) และ 1 เมื่อ \(x\ge t\) อนุพันธ์อันดับสองจึงกระโดดจาก 0 เป็น 2 ที่ \(t\) quadratic spline เขียนได้เป็น</p>
+<div class="formula">$$s(x)=\beta_0+\beta_1x+\beta_2x^2+b_1(x-t_1)_+^2+\cdots+b_K(x-t_K)_+^2$$</div>
+<p>อนุพันธ์อันดับสองของ \(s\) เปลี่ยนไป \(2b_k\) ที่ \(t_k\)</p>
+<div class="rcell" data-title="Fig. 21.6 spline ดีกรี p ที่มี knot เดียว และ plus function พร้อมอนุพันธ์" data-w="820" data-h="380" data-params='[{"name":"p","label":"ดีกรี p","min":1,"max":3,"step":1,"value":2},{"name":"b1","label":"b₁","min":-4,"max":4,"step":0.5,"value":-2}]'><textarea>
+p <- {{p}}; b1 <- {{b1}}; t <- 1; x <- seq(0, 3, by = 0.01)
+plus <- function(x, t, p) ifelse(x >= t, (x - t)^p, 0)
+par(mfrow = c(1, 2))
+plot(x, x^p/2 + b1/2*plus(x, t, p), type = "l", lwd = 2, ylab = "", main = paste("spline, degree", p)); abline(v = t, col = "red", lty = 3)
+D <- sapply(0:p, function(k) prod(seq(p, by = -1, length = k))*plus(x, t, p - k))   # อนุพันธ์อันดับ 0 ถึง p
+matplot(x, D, type = "l", lty = 1, lwd = 2, col = 1:4, ylim = c(0, 6), ylab = "", main = paste0("(x - 1)+^", p))
+legend("topleft", c("plus fn.", "derivative", "2nd derivative", "3rd derivative")[0:p + 1], col = 1:4, lwd = 2)
+</textarea></div>
+<p>เมื่อ \(p=2\) และ \(b_1&lt;-1\) เส้นโค้งเปลี่ยนจาก convex เป็น concave ที่ knot แต่ไม่มีมุมหัก เมื่อ \(p=1\) จะเห็นมุมหัก</p>
+
+<h3>21.4.4 Spline ดีกรี \(p\)</h3>
+<div class="formula">$$s(x)=\beta_0+\beta_1x+\cdots+\beta_px^p+b_1(x-t_1)_+^p+\cdots+b_K(x-t_K)_+^p\tag{21.12}$$</div>
+<p>อนุพันธ์ \(p-1\) อันดับแรกของ \(s\) ต่อเนื่อง ส่วนอนุพันธ์อันดับ \(p\) เปลี่ยนไป \(p!\,b_k\) ที่ knot ที่ \(k\)</p>
+
+<h3>21.4.5 Spline basis แบบอื่น</h3>
+<p>เมื่อกำหนดดีกรี \(p\) และ knot \(\kappa_1,\dots,\kappa_K\) พหุนาม \(1,x,\dots,x^p\) และ plus function \((x-\kappa_1)_+^p,\dots,(x-\kappa_K)_+^p\) รวมกันเป็น <b>spline basis</b> คือ spline ดีกรี \(p\) ทุกตัวที่มี knot ชุดนี้เป็นผลรวมเชิงเส้นของฟังก์ชันเหล่านี้ basis นี้เข้าใจง่าย แต่ไม่เสถียรเชิงตัวเลข (numerically unstable) เมื่อมี knot จำนวนมาก ซอฟต์แวร์จึงใช้ basis อื่น โดยเฉพาะ B-spline</p>
+<div class="rcell" data-title="Spline แบบ least squares: จำนวน knot และความเสถียรเชิงตัวเลข" data-h="420" data-params='[{"name":"p","label":"ดีกรี p","min":1,"max":3,"step":1,"value":2},{"name":"K","label":"จำนวน knot K","min":0,"max":40,"step":1,"value":4}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, 0.2)
+p <- {{p}}; K <- {{K}}; kn <- if (K > 0) (1:K)/(K + 1) else numeric(0)
+B <- function(x) cbind(outer(x, 0:p, "^"), if (K > 0) outer(x, kn, function(u, k) pmax(u - k, 0)^p))
+f <- lm.fit(B(x), y); g <- seq(min(x), 1, length = 400)
+plot(x, y); lines(x, mu, col = "gray50"); lines(g, B(g) %*% ifelse(is.na(f$coefficients), 0, f$coefficients), col = "red", lwd = 2)
+abline(v = kn, lty = 3, col = "gray80"); legend("topright", c("spline fit", "true"), col = c("red", "gray50"), lwd = 2)
+c(parameters = 1 + p + K, avg_sq_error = mean((y - f$residuals - mu)^2), condition_number = kappa(crossprod(B(x)), exact = TRUE))
+</textarea></div>
+<p>เมื่อ \(K\) เพิ่ม เส้นโค้งเริ่มไล่ตาม noise และ condition number เพิ่มขึ้นหลายอันดับของขนาด</p>
+
+<h2>21.5 Penalized spline</h2>
+<p>Spline ดีกรี \(p\) ที่มี \(K\) knot มี \(1+p+K\) พารามิเตอร์ การประมาณด้วย least squares ปกติมักทำให้ overfit เว้นแต่ \(p\) และ \(K\) มีค่าน้อย เช่น \(1+p+K\le6\) (เป็นกฎอย่างง่าย ค่าระหว่าง 5 ถึง 10 ใช้ได้เช่นกัน) แต่ spline ที่ \(p\) และ \(K\) น้อยเป็นเพียงตัวแบบอิงพารามิเตอร์ หากต้องการความยืดหยุ่นของตัวแบบไม่อิงพารามิเตอร์ คือให้ \(p_{\text{eff}}\) มีค่าได้ในช่วงกว้าง ต้องใช้ \(K\) มากและป้องกัน overfitting ด้วยวิธีอื่น ซึ่งคือ penalized least squares</p>
+<p>ให้ \(\mu(x;\boldsymbol\beta)=\boldsymbol B(x)^T\boldsymbol\beta\) เป็น spline โดย \(\boldsymbol B(x)\) เป็นเวกเตอร์ของ basis ตัวประมาณ penalized least squares ทำให้ผลบวกต่อไปนี้ต่ำที่สุด</p>
+<div class="formula">$$\sum_{i=1}^n\{Y_i-\mu(X_i;\boldsymbol\beta)\}^2+\lambda\,\boldsymbol\beta^T\boldsymbol D\boldsymbol\beta\tag{21.13}$$</div>
+<p>\(\boldsymbol D\) เป็นเมทริกซ์ positive semidefinite และ \(\lambda&gt;0\) เป็นพารามิเตอร์การลงโทษ (penalty parameter) ตัวเลือกที่ใช้ทั่วไปกำหนดสมาชิกตำแหน่ง \(i,j\) เป็น</p>
+<div class="formula">$$D_{ij}=\int_a^bB_i^{(2)}(x)B_j^{(2)}(x)\,dx\tag{21.14}$$</div>
+<p>โดย \(a=\min(X_i)\) และ \(b=\max(X_i)\) เมื่อใช้ \(\boldsymbol D\) นี้</p>
+<div class="formula">$$\lambda\,\boldsymbol\beta^T\boldsymbol D\boldsymbol\beta=\lambda\int_a^b\{\mu^{(2)}(x;\boldsymbol\beta)\}^2dx\tag{21.15}$$</div>
+<p>\(\mu^{(2)}(x)\) บอกความโค้งของ \(\mu\) ที่ \(x\) การลงโทษนี้จึงจำกัดฟังก์ชันที่แกว่งมาก</p>
+<ul>
+<li>\(\lambda=0\): ไม่มีการลงโทษ และ \(p_{\text{eff}}=1+p+K\)</li>
+<li>\(\lambda\to\infty\): ความโค้งทุกระดับถูกลงโทษไม่จำกัด ค่าประมาณลู่เข้าสู่เส้นตรง และ \(p_{\text{eff}}\to2\)</li>
+</ul>
+<p>ค่า \(p_{\text{eff}}\) ทุกค่าระหว่าง 2 กับ \(1+p+K\) ได้จาก \(\lambda\) บางค่า ให้ \(\boldsymbol X\) เป็นเมทริกซ์ขนาด \(n\times(1+p+K)\) ที่มีสมาชิก \(B_j(X_i)\) ตัวประมาณและ fitted values คือ</p>
+<div class="formula">$$\hat{\boldsymbol\beta}(\lambda)=(\boldsymbol X^T\boldsymbol X+\lambda\boldsymbol D)^{-1}\boldsymbol X^T\boldsymbol Y\tag{21.16}$$</div>
+<div class="formula">$$\hat{\boldsymbol Y}(\lambda)=\boldsymbol X(\boldsymbol X^T\boldsymbol X+\lambda\boldsymbol D)^{-1}\boldsymbol X^T\boldsymbol Y=\boldsymbol H(\lambda)\boldsymbol Y\tag{21.17}$$</div>
+<p>เซลล์ต่อไปนี้ใช้ quadratic spline บนช่วง \([0,1]\) อนุพันธ์อันดับสองของ \((x-\kappa)_+^2\) เท่ากับ 2 เมื่อ \(x\ge\kappa\) ดังนั้น \(D_{ij}=4\{1-\max(\kappa_i,\kappa_j)\}\) โดยให้ \(\kappa=0\) สำหรับพจน์ \(x^2\) และสมาชิกอื่นของ \(\boldsymbol D\) เป็นศูนย์</p>
+<div class="rcell" data-title="Penalized quadratic spline: ผลของ λ" data-w="820" data-h="420" data-params='[{"name":"l","label":"log10 λ","min":-9,"max":3,"step":0.25,"value":-3.5},{"name":"K","label":"จำนวน knot K","min":5,"max":40,"step":1,"value":25}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, 0.2)
+K <- {{K}}; kap <- (0:K)/(K + 1)                       # kap[1] = 0 คือพจน์ x^2
+X <- cbind(1, x, outer(x, kap, function(u, k) pmax(u - k, 0)^2))
+D <- matrix(0, K + 3, K + 3); D[-(1:2), -(1:2)] <- 4*(1 - outer(kap, kap, pmax))
+fitp <- function(lam) { A <- chol(crossprod(X) + lam*D); H <- X %*% chol2inv(A) %*% t(X); p <- sum(diag(H)); yh <- drop(H %*% y)
+  list(yh = yh, p = p, gcv = sum((y - yh)^2)/(n - p)^2) }
+ls <- seq(-9, 3, by = 0.25); all <- lapply(10^ls, fitp); gcv <- sapply(all, `[[`, "gcv"); f <- fitp(10^{{l}})
+par(mfrow = c(1, 2))
+plot(x, y); lines(x, mu, col = "gray50"); lines(x, f$yh, col = "red", lwd = 2); lines(x, all[[which.min(gcv)]]$yh, col = "blue", lty = 2, lwd = 2)
+legend("topright", c("chosen lambda", "GCV lambda", "true"), col = c("red", "blue", "gray50"), lty = c(1, 2, 1), lwd = 2)
+plot(ls, gcv, type = "l", xlab = "log10(lambda)", ylab = "GCV"); abline(v = {{l}}, col = "red"); abline(v = ls[which.min(gcv)], col = "blue", lty = 2)
+c(p_eff = f$p, max_parameters = K + 3, log10_lambda_GCV = ls[which.min(gcv)], p_eff_GCV = all[[which.min(gcv)]]$p)
+</textarea></div>
+<p>ให้เพิ่ม \(K\) จาก 15 เป็น 40 โดยคง \(\lambda\) ไว้ เส้นโค้งแทบไม่เปลี่ยน เมื่อใช้การลงโทษ ระดับการปรับเรียบจึงขึ้นกับ \(\lambda\) ไม่ใช่จำนวน knot</p>
+
+<h3>21.5.1 Cubic smoothing spline</h3>
+<p><b>Cubic smoothing spline</b> เป็นตัวประมาณที่ใช้แพร่หลาย มี knot ที่ค่า \(X_i\) ทุกค่าที่ไม่ซ้ำกันและใช้การลงโทษ (21.15) ในทางปฏิบัติไม่จำเป็นต้องใช้ knot มากขนาดนี้ อีกรูปแบบหนึ่งใช้การลงโทษเดียวกันแต่ใช้ knot น้อยกว่า โดยวางเป็นระยะเท่ากันหรือตาม quantile ของ \(X_i\) ฟังก์ชัน <code>smooth.spline()</code> ใช้ knot ครบทุกค่าถ้า <code>all.knots = TRUE</code> หรือ \(n&lt;50\) มิฉะนั้นใช้ knot บางส่วน</p>
+<div class="rcell" data-title="smooth.spline()" data-h="420" data-params='[{"name":"df","label":"effective df","min":2,"max":40,"step":1,"value":15}]'><textarea>
+set.seed(212)
+n <- 75; x <- (1:n)/n; mu <- 3.6 + 0.1*x + sin(5*x^1.5); y <- mu + rnorm(n, 0, 0.2)
+s1 <- smooth.spline(x, y, df = {{df}}); s2 <- smooth.spline(x, y); s3 <- smooth.spline(x, y, all.knots = TRUE)
+plot(x, y); lines(x, mu, col = "gray50"); lines(predict(s1, seq(0, 1, 0.005)), col = "red", lwd = 2); lines(predict(s2, seq(0, 1, 0.005)), col = "blue", lty = 2, lwd = 2)
+legend("topright", c("chosen df", "GCV", "true"), col = c("red", "blue", "gray50"), lty = c(1, 2, 1), lwd = 2)
+rbind(default = c(df = s2$df, coefficients = s2$fit$nk), all_knots = c(s3$df, s3$fit$nk))
+</textarea></div>
+
+<h3>21.5.2 การเลือกระดับการลงโทษ</h3>
+<p>\(\lambda\) เลือกได้ด้วย AIC หรือ GCV อีกวิธีที่นิยมคือ <b>REML</b> (restricted maximum likelihood) ซึ่งมาจาก mixed model ที่กำหนดให้สัมประสิทธิ์บางส่วนของ spline เป็นตัวแปรสุ่ม รายละเอียดของ mixed model อยู่นอกขอบเขตของบทนี้</p>
+
+<h3>ตัวอย่าง 21.2 Drift และ volatility ของผลตอบแทนปราศจากความเสี่ยง</h3>
+<p>กลับมาที่ (21.1) ใช้ตัวประมาณสามแบบ คือ local linear (<code>locpoly()</code> กับ bandwidth แบบ dpi) local quadratic (<code>locfit()</code>) และ penalized cubic spline (<code>gam()</code> กับ <code>bs = "cr"</code> และ REML)</p>
+<div class="rcell" data-title="Fig. 21.7 ค่าประมาณ drift และกำลังสองของ volatility" data-w="860" data-h="440"><textarea>
+library(mgcv)
+rf <- Capm$rf; n <- length(rf); year <- seq(1960.125, 2003, length = n)
+diffrf <- diff(rf); rf_lag <- rf[1:(n-1)]
+ll_mu <- locpoly(rf_lag, diffrf, bandwidth = dpill(rf_lag, diffrf))
+e2 <- (diffrf - spline(ll_mu$x, ll_mu$y, xout = rf_lag)$y)^2
+ll_sig <- locpoly(rf_lag, e2, bandwidth = dpill(rf_lag, e2))
+gam_mu <- gam(diffrf ~ s(rf_lag, bs = "cr"), method = "REML")
+e2 <- (diffrf - fitted(gam_mu))^2
+gam_sig <- gam(e2 ~ s(rf_lag, bs = "cr"), method = "REML")
+locfit_mu <- locfit(diffrf ~ rf_lag)
+e2 <- (diffrf - fitted(locfit_mu))^2
+locfit_sig <- locfit(e2 ~ rf_lag)
+std_res <- (diffrf - fitted(locfit_mu))/sqrt(fitted(locfit_sig))
+gam_mu
+o <- order(rf_lag)
+par(mfrow = c(1, 2))
+plot(rf_lag[o], fitted(gam_mu)[o], type = "l", lwd = 3, xlab = "lagged rate", ylab = "change in rate", main = "(a)", ylim = c(-0.2, 0.02))
+lines(ll_mu, lwd = 3, lty = 2, col = "red"); lines(locfit_mu, lwd = 3, lty = 3, col = "blue"); legend(0.12, -0.08, c("spline", "local linear", "local quadratic"), lty = 1:3, lwd = 3, cex = 0.85, col = c("black", "red", "blue")); rug(rf_lag); abline(h = 0, lwd = 2)
+plot(rf_lag[o], fitted(gam_sig)[o], type = "l", lwd = 3, ylim = c(0, 0.03), xlab = "lagged rate", ylab = "squared residual", main = "(b)")
+lines(ll_sig, lwd = 3, lty = 2, col = "red"); lines(locfit_sig, lwd = 3, lty = 3, col = "blue"); abline(h = 0, lwd = 2); rug(rf_lag)
+g <- seq(0.3, 0.7, 0.001)
+c(spline = g[predict(gam_mu, data.frame(rf_lag = g)) < 0][1], local_linear = g[approx(ll_mu$x, ll_mu$y, g)$y < 0][1], local_quadratic = g[predict(locfit_mu, g) < 0][1])
+</textarea></div>
+<p>ค่าประมาณ drift ทั้งสามแบบมีแนวโน้มลดลงและเป็นลบเมื่ออัตราสูงกว่าประมาณ 0.5 ทุกแบบมีส่วนนูนที่อัตราประมาณ 0.8–0.9 และค่าประมาณจาก spline กับ local linear เป็นบวกเล็กน้อยตรงส่วนนูน ส่วนนูนนี้น่าจะเกิดจากความผันแปรสุ่ม ซึ่งเพิ่มขึ้นตามอัตราดอกเบี้ย</p>
+<p>แบบเรียนระบุว่าค่าประมาณแบบ local quadratic เปลี่ยนจากบวกเป็นลบที่ 0.51 drift จึงทำให้อัตรากลับสู่ค่าเฉลี่ย 0.51 หรือ \(12\times0.51=6.12\%\) ต่อปี เซลล์นี้ได้ 0.47 เพราะ <code>locfit()</code> ในสื่อนี้คำนวณค่าประมาณทุกจุดโดยตรง ส่วนแพ็กเกจต้นฉบับคำนวณบางจุดแล้วประมาณค่าในช่วง และเส้นโค้งบริเวณนี้อยู่ใกล้ศูนย์มาก drift ของตัวแบบ CKLS กลับสู่ค่าเฉลี่ยเช่นกันแต่เป็นเชิงเส้น ส่วนค่าประมาณแบบ local quadratic ไม่เป็นเชิงเส้น และกลับสู่ค่าเฉลี่ยเร็วขึ้นมากเมื่ออัตราดอกเบี้ยสูง</p>
+<p>ค่าประมาณของ volatility เพิ่มตามอัตราดอกเบี้ยจนถึงระดับหนึ่ง แล้วลดลงที่อัตราสูงมาก ข้อมูลที่อัตราสูงมากมีน้อยและเกิดเฉพาะช่วงสั้นในต้นทศวรรษ 1980 จึงสรุปไม่ได้ว่าการลดลงนี้เป็นลักษณะจริงหรือเป็นความคลาดเคลื่อนสุ่ม</p>
+<div class="rcell" data-title="Fig. 21.8 การวิเคราะห์ standardized residual" data-w="860" data-h="340"><textarea>
+par(mfrow = c(1, 3))
+plot(year[-1], std_res, type = "l", xlab = "year", ylab = "", main = "standardized residuals")
+acf(std_res, main = "standardized residuals"); acf(std_res^2, main = "squared standardized residuals")
+round(rbind(res = acf(std_res, 3, plot = FALSE)$acf[2:4], squared = acf(std_res^2, 3, plot = FALSE)$acf[2:4]), 3)
+c(p_res = Box.test(std_res, 10, "Ljung")$p.value, p_squared = Box.test(std_res^2, 10, "Ljung")$p.value)
+</textarea></div>
+<p>standardized residual \(\{\Delta r_t-\hat\mu(r_{t-1})\}/\hat\sigma(r_{t-1})\) มีสหสัมพันธ์ในตัวติดลบที่ lag 1 (−0.29) ซึ่งพบบ่อยในอนุกรมที่หาผลต่าง และมีการเกาะกลุ่มของความผันผวนแบบ GARCH ขั้นต่อไปคือปรับตัวแบบ ARMA/GARCH กับ standardized residual</p>
+
+<h3>ตัวอย่าง 21.3 การประมาณ forward rate ด้วย spline</h3>
+<p>ใช้ข้อมูล STRIPS จากตัวอย่าง 21.1 ปรับ penalized cubic spline กับ empirical forward rate ด้วย <code>gam()</code> ซึ่งใช้ GCV เป็นค่าเริ่มต้น</p>
+<div class="rcell" data-title="Fig. 21.9 empirical forward rate และ penalized spline" data-h="420"><textarea>
+ord <- order(strips$T); Tm <- strips$T[ord]; Int_F <- -log(strips$price[ord]) + log(100)
+X <- Tm[-1]; emp_forward <- diff(Int_F)/diff(Tm)
+fit_gam <- gam(emp_forward ~ s(X, bs = "cr")); fit_gam
+plot(X, emp_forward, xlab = "maturity", ylab = "forward rate")
+lines(X, predict(fit_gam, data.frame(X = X)), col = "red", lwd = 2)
+</textarea></div>
+<p>เส้นโค้งผ่านกลางกลุ่มข้อมูลโดยแทบไม่พบความเอนเอียง และยังเรียบ</p>
+
+<h2>21.6 สรุป</h2>
+<p>การถดถอยไม่อิงพารามิเตอร์ให้ข้อมูลกำหนดรูปของฟังก์ชันการถดถอย local polynomial regression ปรับพหุนามดีกรีต่ำทีละจุดโดยถ่วงน้ำหนักตามระยะ ส่วน spline ต่อพหุนามหลายชิ้นที่ knot ทั้งสองเป็น linear smoother จึงวัดความซับซ้อนด้วย \(p_{\text{eff}}\) และเลือกระดับการปรับเรียบด้วย dpi, AIC, GCV หรือ REML penalized spline ใช้ knot จำนวนมากและควบคุม overfitting ด้วยการลงโทษความโค้ง</p>
+
+<h2>21.7 ปฏิบัติการ</h2>
+<div class="ex"><b>ปฏิบัติการ 21.1</b> (Problem 1–2) ใช้ข้อมูล <code>CPS1988</code> ปรับ additive model
+<div class="formula">$$\log(\text{wage}_i)=\beta_0+s_1(\text{education}_i)+s_2(\text{experience}_i)+\beta_1\text{ethnicity}_i+\epsilon_i$$</div>
+โดย ethnicity เป็น 0 สำหรับกลุ่ม Caucasian และ 1 สำหรับกลุ่ม African American (ก) ค่าประมาณของ \(\beta_0\) และ \(\beta_1\) คือเท่าใด (ข) อธิบายรูปร่างของ \(s_1\) และ \(s_2\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.1" data-save="21.1" data-h="400"><textarea>
+# ข้อมูล: CPS1988 (wage, education, experience, ethnicity)
+# ฟังก์ชันที่ใช้ได้: gam(), s(), summary(), plot()
+# วางกราฟสองรูปในแถวเดียว: par(mfrow = c(1, 2))
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>ปฏิบัติการ 21.2</b> (Problem 3–6) ขยายตัวแบบ CKLS โดยให้พารามิเตอร์ของ drift เปลี่ยนตามเวลา
+<div class="formula">$$\mu(t,r)=a(t)\{\theta(t)-r\}\tag{21.18}$$</div>
+โดย \(a(t)\) เป็นเชิงเส้นตามเวลา และ \(\theta(t)\) เป็น linear spline ไม่ให้ทั้งสองเป็น spline เพราะค่าประมาณจะไม่เสถียร ข้อมูลคืออัตราดอกเบี้ยอายุ 1 เดือนรายเดือน (คอลัมน์ <code>r1</code> ของ <code>Irates</code>)
+<div class="rcell" data-title="สร้าง knot และ basis แบบ truncated line" data-h="200"><textarea>
+r1 <- as.numeric(Irates[, 1]); n <- length(r1)
+lag_r1 <- r1[-n]; delta_r1 <- diff(r1); n <- length(lag_r1)
+knots <- seq(from = 1950, to = 1985, length = 10)
+t <- seq(from = 1946, to = 1991 + 2/12, length = n)
+X1 <- outer(t, knots, FUN = "-")
+X2 <- X1 * (X1 > 0)
+X3 <- cbind(rep(1, n), (t - 1946), X2)
+m2 <- dim(X3)[2]; m <- m2 - 1
+dim(X3); round(X3[c(1, 100, 300, 530), ], 2)
+</textarea></div>
+<div class="rcell" data-title="ปรับตัวแบบ CKLS ที่ drift เปลี่ยนตามเวลา" data-w="860" data-h="380"><textarea>
+nlmod_CKLS_ext <- nls(delta_r1 ~ X3[, 1:2] %*% a * (X3 %*% theta - lag_r1),
+  start = list(theta = c(10, rep(0, m)), a = c(0.01, 0)), control = list(maxiter = 200))
+AIC(nlmod_CKLS_ext)
+param4 <- summary(nlmod_CKLS_ext)$parameters[, 1]
+par(mfrow = c(1, 3))
+plot(t, X3 %*% param4[1:m2], ylim = c(0, 16), ylab = "rate", main = "(a)", col = "red", type = "l", lwd = 2); lines(t, lag_r1)
+legend("topleft", c("theta(t)", "lagged rate"), lwd = c(2, 1), col = c("red", "black"))
+plot(t, X3[, 1:2] %*% param4[(m2 + 1):(m2 + 2)], ylab = "a(t)", col = "red", type = "l", lwd = 2, main = "(b)")
+res_sq <- residuals(nlmod_CKLS_ext)^2
+vol <- nls(res_sq ~ A*lag_r1^B, start = list(A = 0.2, B = 1/2))
+plot(lag_r1, sqrt(res_sq), pch = 5, ylim = c(0, 6), ylab = "", main = "(c)")
+o <- order(lag_r1); lines(lag_r1[o], sqrt(fitted(vol))[o], lwd = 3, col = "red")
+legend("topleft", c("abs res", "volatility fn"), lty = c(NA, 1), pch = c(5, NA), col = c("black", "red"), lwd = 1:2)
+</textarea></div>
+(ก) ใช้ knot กี่จุด <code>outer()</code> และ <code>X2 = X1 * (X1 &gt; 0)</code> ทำอะไร <code>X3</code> มีอะไร (ข) เหตุใด <code>X3[,1:2] %*% a</code> เป็นฟังก์ชันเชิงเส้น แต่ <code>X3 %*% theta</code> เป็น spline (ค) \(\theta\) ที่เปลี่ยนตามเวลาหมายความว่าอย่างไร การที่ \(\theta(t)\) เคลื่อนตามอัตราดอกเบี้ยสมเหตุสมผลหรือไม่ (ง) ยอมรับหรือปฏิเสธสมมติฐานว่า \(a(t)\) คงที่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.2" data-save="21.2" data-h="420"><textarea>
+# ใช้ X1, X2, X3 และ nlmod_CKLS_ext จากสองเซลล์ด้านบน
+# ฟังก์ชันที่ใช้ได้: summary(), nls(), anova(), AIC()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<h2>21.8 แบบฝึกหัด</h2>
+<div class="ex"><b>แบบฝึกหัด 21.A</b> (ข้อ 1) linear spline \(s(t)\) มี knot ที่ 1, 2 และ 3 และ \(s(0)=1\), \(s(1)=1.3\), \(s(2)=5.5\), \(s(4)=6\), \(s(5)=6\) จงหา (ก) \(s(0.5)\) (ข) \(s(3)\) (ค) \(\int_2^4s(t)\,dt\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.A" data-save="21.A" data-h="380"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+# ฟังก์ชันที่ใช้ได้: approxfun(), curve(), integrate()
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 21.B</b> (ข้อ 2) ให้ (21.1) มี \(\mu(r)=0.1(0.035-r)\) และ \(\sigma(r)=2.3r\) จงหา (ก) ค่าคาดหมายของ \(r_t\) เมื่อ \(r_{t-1}=0.04\) (ข) ความแปรปรวนของ \(r_t\) เมื่อ \(r_{t-1}=0.02\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.B" data-save="21.B" data-h="380"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 21.C</b> (ข้อ 3) ให้ \(s(x)=(x)_+-3(x-1)_++(x-2)_+\) (ก) \(s(x)\) เป็นฟังก์ชันความหนาแน่น (pdf) หรือฟังก์ชันการแจกแจงสะสม (cdf) หรือไม่ อธิบายเหตุผล (ข) ให้ \(s_2(x)=(x)_+-2(x-1)_++(x-2)_+\) ระบุว่า \(s_2\) เป็น pdf หรือ cdf ของตัวแปรสุ่ม \(X\) แล้วหา percentile ที่ 90 ของ \(X\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.C" data-save="21.C" data-h="380"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+# ฟังก์ชันที่ใช้ได้: pmax(), curve(), integrate()
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 21.D</b> (ข้อ 4) ให้ \(s(x)=1+0.65x+x^2+(x-1)_+^2+0.6(x-2)_+^2\) จงหา (ก) \(s(1.5)\) และ \(s'(1.5)\) (ข) \(s''(2.2)\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 21.D" data-save="21.D" data-h="380"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>

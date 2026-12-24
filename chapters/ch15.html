@@ -1,0 +1,252 @@
+<h1>บทที่ 15 Cointegration</h1>
+<p class="lede">ความหมายของ cointegration การทดสอบ Phillips–Ouliaris ตัวแบบ vector error correction (VECM) วิธี Johansen และการนำไปใช้กับ statistical arbitrage</p>
+<p><button class="runall">▶ รันทุกเซลล์ในบทนี้</button></p>
+
+<div class="objectives"><b>จุดประสงค์การเรียนรู้</b>
+<ul>
+<li>อธิบายความหมายของ cointegration และเวกเตอร์ cointegration ได้</li>
+<li>ทดสอบ cointegration ด้วยวิธีการถดถอยและการทดสอบ Phillips–Ouliaris ได้</li>
+<li>เขียนตัวแบบ error correction หาเงื่อนไขความนิ่ง และตีความเมทริกซ์ \(\boldsymbol\alpha\) กับ \(\boldsymbol\beta\) ได้</li>
+<li>อ่านผลการทดสอบ Johansen เพื่อระบุจำนวนเวกเตอร์ cointegration ได้</li>
+<li>อธิบายหลักและความเสี่ยงของ pairs trading ได้</li>
+</ul></div>
+
+<h2>15.1 บทนำ</h2>
+<p>การวิเคราะห์ cointegration เป็นเทคนิคที่ใช้มากในเศรษฐมิติ ในทางการเงินใช้ค้นหากลยุทธ์การซื้อขายที่อาศัยการกลับสู่ค่าเฉลี่ย (mean reversion)</p>
+<p>สมมติว่ามีหุ้นที่อนุกรมราคาหรือ log ของราคานิ่ง (stationary) ผู้ลงทุนจะซื้อเมื่อราคาต่ำกว่าค่าเฉลี่ย ขายชอร์ตเมื่อราคาสูงกว่าค่าเฉลี่ย และทำกำไรเมื่อราคากลับสู่ค่าเฉลี่ย ในความเป็นจริง ผลตอบแทนนิ่ง แต่ log ของราคาเป็นกระบวนการอินทิเกรต (integrated) อย่างไรก็ตาม บางครั้งราคาของสินทรัพย์ตั้งแต่สองรายการขึ้นไปสัมพันธ์กันแน่นแฟ้นจนผลรวมเชิงเส้นของราคานิ่ง พอร์ตที่กำหนดน้ำหนักตามสัมประสิทธิ์ของผลรวมนี้จึงมีราคานิ่ง เวกเตอร์ของสัมประสิทธิ์ดังกล่าวเรียกว่า <b>เวกเตอร์ cointegration</b> (cointegrating vector)</p>
+
+<h3>นิยาม</h3>
+<p>อนุกรม \(Y_{1,t}\) และ \(Y_{2,t}\) มี cointegration ถ้าแต่ละอนุกรมเป็น I(1) และมีค่า \(\lambda\) ที่ทำให้ \(Y_{1,t}-\lambda Y_{2,t}\) นิ่ง ตัวอย่างคือตัวแบบแนวโน้มร่วม (common trends model)</p>
+<div class="formula">$$Y_{1,t}=\beta_1W_t+\epsilon_{1,t},\qquad Y_{2,t}=\beta_2W_t+\epsilon_{2,t}$$</div>
+<p>โดย \(\beta_1\) และ \(\beta_2\) ไม่เป็นศูนย์ แนวโน้มร่วม \(W_t\) เป็น I(1) ส่วน \(\epsilon_{1,t}\) และ \(\epsilon_{2,t}\) เป็น I(0) อนุกรมทั้งสองไม่นิ่งเพราะมี \(W_t\) แต่ถ้าเลือก \(\lambda=\beta_1/\beta_2\) จะได้</p>
+<div class="formula">$$\beta_2(Y_{1,t}-\lambda Y_{2,t})=\beta_2Y_{1,t}-\beta_1Y_{2,t}=\beta_2\epsilon_{1,t}-\beta_1\epsilon_{2,t}\tag{15.1}$$</div>
+<p>ซึ่งไม่มีแนวโน้ม \(W_t\) จึงเป็น I(0)</p>
+<div class="rcell" data-title="ตัวแบบแนวโน้มร่วม: เลือก λ ให้ผลรวมเชิงเส้นนิ่ง" data-h="560" data-params='[{"name":"b1","label":"β1","min":0.5,"max":3,"step":0.25,"value":2},{"name":"b2","label":"β2","min":0.5,"max":3,"step":0.25,"value":1},{"name":"lam","label":"λ","min":0,"max":4,"step":0.25,"value":1}]'><textarea>
+set.seed(151)
+n <- 500; W <- cumsum(rnorm(n)); b1 <- {{b1}}; b2 <- {{b2}}; lambda <- {{lam}}
+Y1 <- b1*W + rnorm(n); Y2 <- b2*W + rnorm(n)
+par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
+matplot(cbind(Y1, Y2), type = "l", lty = 1, col = c("black", "red"), xlab = "t", ylab = "", main = "Y1 (black), Y2 (red)")
+plot(Y1 - lambda*Y2, type = "l", xlab = "t", ylab = "Y1 - lambda*Y2", main = paste("lambda =", lambda, "  beta1/beta2 =", round(b1/b2, 3)))
+abline(h = 0, lty = 2)
+cat("ACF ของ Y1 - lambda*Y2 ที่ lag 1, 10, 30:", round(acf(Y1 - lambda*Y2, 30, plot = FALSE)$acf[c(2, 11, 31)], 3), "\n")
+</textarea></div>
+<p>ที่ค่าเริ่มต้นของแถบเลื่อน \(\beta_1/\beta_2=2\) เมื่อเลื่อน \(\lambda\) ไปที่ 2 ACF ของผลรวมเชิงเส้นลดลงใกล้ศูนย์ทันที ที่ค่าอื่นของ \(\lambda\) ผลรวมเชิงเส้นยังมีแนวโน้ม \(W_t\) เหลืออยู่</p>
+
+<p>นิยามนี้ขยายไปสู่อนุกรมมากกว่าสองชุดได้ อนุกรมเวลา \(d\) มิติมี cointegration อันดับ (order) \(r\) ถ้าอนุกรมย่อยทุกชุดเป็น I(1) และมีผลรวมเชิงเส้นที่เป็นอิสระเชิงเส้นต่อกันจำนวน \(r\) ชุดที่เป็น I(0)</p>
+<div class="callout">แบบเรียนกำหนดช่วงของอันดับเป็น \(0&lt;r\le d\) ถ้า \(r=d\) ผลรวมเชิงเส้นทุกชุดรวมทั้งอนุกรมเดิมจะเป็น I(0) ซึ่งขัดกับเงื่อนไขว่าอนุกรมย่อยเป็น I(1) เมื่ออนุกรมทุกชุดเป็น I(1) อันดับจึงมีค่าได้ไม่เกิน \(d-1\)</div>
+
+<h3>Spurious regression กับ cointegration</h3>
+<p>การถดถอยอนุกรมที่ไม่นิ่งบนอนุกรมที่ไม่นิ่งต้องทำด้วยความระมัดระวัง ถ้า residual เป็นกระบวนการอินทิเกรต จะเกิด spurious regression แต่ถ้า \(Y_t\) และ \(X_t\) มี cointegration residual จะเป็น I(0) และตัวประมาณ least squares มีความคงเส้นคงวา (consistent)</p>
+<p><b>การทดสอบ Phillips–Ouliaris</b> ถดถอยอนุกรมอินทิเกรตหนึ่งชุดบนชุดที่เหลือ แล้วใช้การทดสอบ unit root ของ Phillips–Perron กับ residual สมมติฐานว่างคือ residual มี unit root ซึ่งหมายความว่าอนุกรม<b>ไม่มี</b> cointegration ดังนั้น p-value ที่ต่ำสนับสนุนว่าอนุกรมมี cointegration และใช้ในการถดถอยได้ แต่ residual ยังมีสหสัมพันธ์ในตัว จึงต้องใช้ตัวแบบที่รองรับสหสัมพันธ์นี้</p>
+<div class="rcell" data-title="การถดถอยของ I(1) บน I(1): มีและไม่มี cointegration" data-h="380" data-params='[{"name":"co","label":"cointegration (0 = ไม่มี, 1 = มี)","min":0,"max":1,"step":1,"value":0},{"name":"seed","label":"seed","min":1,"max":20,"step":1,"value":1}]'><textarea>
+set.seed({{seed}})
+n <- 500; X <- cumsum(rnorm(n))
+Y <- if ({{co}} == 1) 0.8*X + as.numeric(arima.sim(list(ar = 0.7), n)) else cumsum(rnorm(n))
+f <- lm(Y ~ X)
+round(summary(f)$coefficients, 4)
+po.test(cbind(Y, X))
+par(mfrow = c(1, 2))
+plot(residuals(f), type = "l", xlab = "t", ylab = "residuals"); acf(residuals(f), main = "ACF of residuals")
+</textarea></div>
+<p>เมื่อไม่มี cointegration ค่า t จาก <code>lm()</code> มักมีขนาดใหญ่และ p-value ใกล้ศูนย์ ทั้งที่ \(X\) และ \(Y\) เป็นอิสระต่อกัน การทดสอบ Phillips–Ouliaris แยกสองกรณีนี้ออกจากกัน ให้ลองเปลี่ยน seed เพื่อดูความผันแปรของผล</p>
+
+<h3>ตัวอย่าง 15.1 การทดสอบ Phillips–Ouliaris กับอัตราผลตอบแทนพันธบัตร</h3>
+<p>ข้อมูล <code>Yields</code> คืออัตราผลตอบแทนพันธบัตรรายวันอายุ 3 เดือน 6 เดือน 1 ปี 2 ปี และ 3 ปี ตั้งแต่ 2 มกราคม 1990 ถึง 31 ตุลาคม 2008 จำนวน 4,714 ค่า อนุกรมทั้งห้าเคลื่อนไหวใกล้เคียงกัน จึงอาจมี cointegration เซลล์นี้ถดถอยอัตราผลตอบแทนอายุ 1 ปีบนอีกสี่อนุกรม</p>
+<div class="rcell" data-title="Fig. 15.1 อัตราผลตอบแทนห้าอนุกรม residual และ ACF" data-w="860" data-h="620"><textarea>
+library(tseries); library(urca)
+dat <- Yields[, c("mo3", "mo6", "yr1", "yr2", "yr3")]; day <- Yields$date
+res <- residuals(lm(yr1 ~ mo3 + mo6 + yr2 + yr3, data = dat))
+c(n = nrow(dat), residual_sd = sd(res))
+nm <- c("3-month", "6-month", "1-year", "2-year", "3-year")
+par(mfrow = c(3, 3), mar = c(3, 4, 2, 1))
+for (j in 1:5) plot(day, dat[, j], type = "l", xlab = "", ylab = "percent", main = nm[j])
+plot(day, res, type = "l", xlab = "", ylab = "", main = "residuals")
+acf(res, main = ""); title("ACF of residuals")
+</textarea></div>
+<p>กราฟของ residual และ ACF ไม่บอกชัดว่า residual นิ่งหรือไม่ จึงต้องใช้การทดสอบ</p>
+<div class="rcell" data-title="การทดสอบ Phillips–Ouliaris" data-h="200"><textarea>
+po.test(dat[, c(3, 1, 2, 4, 5)])     # คอลัมน์แรกเป็นตัวแปรตาม
+</textarea></div>
+<p>ค่าสถิติเท่ากับ −323.5 (ผลลัพธ์แสดงค่าปัดเศษ) p-value คำนวณโดยการประมาณค่าในช่วง (interpolation) จากตารางค่าวิกฤต เมื่อค่าสถิติอยู่นอกตาราง จะทราบเพียงว่า p-value ต่ำกว่า 0.01 ซึ่งเป็นขอบล่างของตาราง ผลนี้นำไปสู่ข้อสรุปว่า residual นิ่ง และอนุกรมทั้งห้ามี cointegration</p>
+<p>แม้ residual จะนิ่ง แต่มีสหสัมพันธ์ในตัวสูงและอาจมีความจำยาว (long memory) จึงใช้เวลานานกว่าจะกลับสู่ค่าเฉลี่ยศูนย์ การสร้างกลยุทธ์ซื้อขายที่ทำกำไรจากอัตราผลตอบแทนชุดนี้จึงทำได้ยาก</p>
+
+<h2>15.2 ตัวแบบ Vector Error Correction</h2>
+<p>วิธีการถดถอยมีข้อจำกัดสองประการ ประการแรก ต้องเลือกอนุกรมหนึ่งชุดเป็นตัวแปรตาม และการเลือกนี้ขาดเหตุผลที่ชัดเจน ในตัวอย่าง 15.1 เลือกอัตราผลตอบแทนที่มีอายุอยู่ตรงกลางโดยไม่มีเหตุผลเฉพาะ ประการที่สอง การถดถอยให้เวกเตอร์ cointegration เพียงหนึ่งเวกเตอร์ ทั้งที่อาจมีมากกว่าหนึ่ง</p>
+<p>ตัวแบบ <b>vector error correction (VECM)</b> ใช้กับอนุกรมทุกชุดในลักษณะสมมาตร ในตัวแบบนี้ “error” คือส่วนเบี่ยงเบนจากค่าเฉลี่ย เมื่อผลรวมเชิงเส้นที่นิ่งเบี่ยงเบนจากค่าเฉลี่ย ตัวแบบจะดันให้กลับเข้าหาค่าเฉลี่ย ซึ่งก็คือการแก้ไข error</p>
+
+<h3>กรณีสองอนุกรม</h3>
+<div class="formula">$$\Delta Y_{1,t}=\phi_1(Y_{1,t-1}-\lambda Y_{2,t-1})+\epsilon_{1,t}\tag{15.2}$$</div>
+<div class="formula">$$\Delta Y_{2,t}=\phi_2(Y_{1,t-1}-\lambda Y_{2,t-1})+\epsilon_{2,t}\tag{15.3}$$</div>
+<p>โดย \(\epsilon_{1,t}\) และ \(\epsilon_{2,t}\) เป็น white noise นำ \(\lambda\) คูณ (15.3) แล้วลบออกจาก (15.2) จะได้</p>
+<div class="formula">$$\Delta(Y_{1,t}-\lambda Y_{2,t})=(\phi_1-\lambda\phi_2)(Y_{1,t-1}-\lambda Y_{2,t-1})+(\epsilon_{1,t}-\lambda\epsilon_{2,t})\tag{15.4}$$</div>
+<p>ให้ \(\mathcal F_t\) เป็นเซตของสารสนเทศ ณ เวลา \(t\) ถ้า \(\phi_1-\lambda\phi_2&lt;0\) ค่าคาดหมาย \(E\{\Delta(Y_{1,t}-\lambda Y_{2,t})\mid\mathcal F_{t-1}\}\) จะมีเครื่องหมายตรงข้ามกับ \(Y_{1,t-1}-\lambda Y_{2,t-1}\) เมื่อผลรวมเชิงเส้นเป็นบวก ค่าคาดหมายของการเปลี่ยนแปลงจึงเป็นลบ และในทางกลับกัน</p>
+<p>จัดรูป (15.4) ใหม่จะพบว่า \(Y_{1,t}-\lambda Y_{2,t}\) เป็นกระบวนการ AR(1) ที่มีสัมประสิทธิ์ \(1+\phi_1-\lambda\phi_2\) พฤติกรรมของอนุกรมจึงแบ่งได้ดังนี้</p>
+<table class="t">
+<tr><th>เงื่อนไข</th><th>สัมประสิทธิ์ AR(1)</th><th>พฤติกรรมของ \(Y_{1,t}-\lambda Y_{2,t}\)</th></tr>
+<tr><td>\(\phi_1-\lambda\phi_2&gt;0\)</td><td>มากกว่า 1</td><td>ระเบิด (explosive)</td></tr>
+<tr><td>\(\phi_1-\lambda\phi_2=0\)</td><td>เท่ากับ 1</td><td>random walk</td></tr>
+<tr><td>\(-2&lt;\phi_1-\lambda\phi_2&lt;0\)</td><td>ระหว่าง −1 กับ 1</td><td>นิ่ง</td></tr>
+<tr><td>\(\phi_1-\lambda\phi_2\le-2\)</td><td>ไม่เกิน −1</td><td>แก้ไขมากเกินไป (over-correction)</td></tr>
+</table>
+<p>ในกรณี over-correction การเปลี่ยนแปลงมีทิศทางถูกต้องแต่ขนาดใหญ่เกินไป อนุกรมจึงสลับเครื่องหมายไปมา ขนาดของอนุกรมลู่ออกสู่ \(\infty\) เมื่อสัมประสิทธิ์ต่ำกว่า −1</p>
+
+<h3>ตัวอย่าง 15.2 การจำลองตัวแบบ error correction</h3>
+<p>จำลอง (15.2)–(15.3) ด้วย \(\phi_1=0.5\), \(\phi_2=0.55\) และ \(\lambda=1\) จำนวน 5,000 ค่า และวาดกราฟทุกค่าที่ 10 เพื่อให้อ่านง่าย</p>
+<div class="rcell" data-title="Fig. 15.2 การจำลองตัวแบบ error correction" data-w="860" data-h="360" data-params='[{"name":"a1","label":"φ1","min":-1,"max":1,"step":0.05,"value":0.5},{"name":"a2","label":"φ2","min":-1,"max":1.5,"step":0.05,"value":0.55},{"name":"lam","label":"λ","min":0.5,"max":2,"step":0.25,"value":1}]'><textarea>
+n <- 5000
+set.seed(12345)
+a1 <- {{a1}}; a2 <- {{a2}}; lambda <- {{lam}}
+y1 <- rep(0, n); y2 <- y1
+e1 <- rnorm(n); e2 <- rnorm(n)
+for (i in 2:n) {
+  y1[i] <- y1[i-1] + a1*(y1[i-1] - lambda*y2[i-1]) + e1[i]
+  y2[i] <- y2[i-1] + a2*(y1[i-1] - lambda*y2[i-1]) + e2[i]
+}
+cat("สัมประสิทธิ์ AR(1) ของ Y1 - lambda*Y2 =", 1 + a1 - lambda*a2, "\n")
+k <- if (all(is.finite(c(y1, y2)))) n else which(!is.finite(y1 + y2))[1] - 1
+if (max(abs(c(y1[1:k], y2[1:k]))) > 1e6) k <- which(pmax(abs(y1), abs(y2)) > 1e6)[1]
+ind <- if (k == n) seq(1, n, by = 10) else 1:k
+par(mfrow = c(1, 3))
+plot(ind, y1[ind], type = "l", xlab = "t", ylab = "", main = "Y1")
+plot(ind, y2[ind], type = "l", xlab = "t", ylab = "", main = "Y2")
+plot(ind, y1[ind] - lambda*y2[ind], type = "l", xlab = "t", ylab = "", main = "Y1 - lambda*Y2")
+</textarea></div>
+<p>\(Y_{1,t}\) และ \(Y_{2,t}\) ไม่นิ่ง แต่ \(Y_{1,t}-\lambda Y_{2,t}\) นิ่ง และอนุกรมทั้งสองเคลื่อนไหวใกล้กันมาก ให้ลองตั้ง \(\phi_2=0.5\) เพื่อดู random walk และ \(\phi_2=0.45\) เพื่อดูอนุกรมที่ระเบิด (กราฟหยุดเมื่อขนาดเกิน \(10^6\))</p>
+
+<h3>รูปเวกเตอร์และกรณีหลายอนุกรม</h3>
+<p>ให้ \(\boldsymbol Y_t=(Y_{1,t},Y_{2,t})'\) และ \(\boldsymbol\epsilon_t=(\epsilon_{1,t},\epsilon_{2,t})'\) เขียน (15.2) และ (15.3) ในรูปเวกเตอร์ได้เป็น</p>
+<div class="formula">$$\Delta\boldsymbol Y_t=\boldsymbol\alpha\boldsymbol\beta'\boldsymbol Y_{t-1}+\boldsymbol\epsilon_t,\qquad \boldsymbol\alpha=\begin{pmatrix}\phi_1\\\phi_2\end{pmatrix},\quad\boldsymbol\beta=\begin{pmatrix}1\\-\lambda\end{pmatrix}\tag{15.5–15.6}$$</div>
+<p>\(\boldsymbol\beta\) คือเวกเตอร์ cointegration ส่วน \(\boldsymbol\alpha\) กำหนดความเร็วของการกลับสู่ค่าเฉลี่ย เรียกว่า <b>loading matrix</b> หรือ adjustment matrix เมื่อมี \(d\) อนุกรม \(\boldsymbol\alpha\) และ \(\boldsymbol\beta\) เป็นเมทริกซ์ขนาด \(d\times r\) ที่มีค่าลำดับชั้นเต็ม (full rank) โดย \(r\) คือจำนวนเวกเตอร์ cointegration ที่เป็นอิสระเชิงเส้นต่อกัน และคอลัมน์ของ \(\boldsymbol\beta\) คือเวกเตอร์เหล่านั้น</p>
+<p>(15.5) เป็นตัวแบบ VAR(1) และขยายเป็น VAR(\(p\)) ได้ดังนี้</p>
+<div class="formula">$$\Delta\boldsymbol Y_t=\Gamma_1\Delta\boldsymbol Y_{t-1}+\cdots+\Gamma_{p-1}\Delta\boldsymbol Y_{t-p+1}+\Pi\boldsymbol Y_{t-1}+\boldsymbol\mu+\Phi\boldsymbol D_t+\boldsymbol\epsilon_t,\qquad\Pi=\boldsymbol\alpha\boldsymbol\beta'\tag{15.7–15.8}$$</div>
+<p>โดย \(\boldsymbol\mu\) เป็นเวกเตอร์ค่าเฉลี่ย และ \(\boldsymbol D_t\) เป็นเวกเตอร์ของตัวแปรที่ไม่เป็นตัวแปรสุ่ม เนื่องจาก \(\boldsymbol Y_t\) เป็น I(1) ด้านซ้ายของ (15.7) จึงเป็น I(0) ดังนั้น \(\Pi\boldsymbol Y_{t-1}=\boldsymbol\alpha\boldsymbol\beta'\boldsymbol Y_{t-1}\) ต้องเป็น I(0) ด้วย และส่วนประกอบทั้ง \(r\) ตัวของ \(\boldsymbol\beta'\boldsymbol Y_{t-1}\) เป็น I(0) คอลัมน์ของ \(\boldsymbol\beta\) จึงเป็นเวกเตอร์ cointegration</p>
+<div class="callout">ฟังก์ชัน <code>ca.jo()</code> มีสองรูปแบบ (15.7) ตรงกับ <code>spec = "transitory"</code> ส่วนค่าเริ่มต้นคือ <code>spec = "longrun"</code> ซึ่งใช้ \(\Pi\boldsymbol Y_{t-p}\) แทน \(\Pi\boldsymbol Y_{t-1}\) ผลในตัวอย่าง 15.3 มาจากค่าเริ่มต้น ชื่อตัวแปรจึงลงท้ายด้วย <code>.l2</code> ทั้งสองรูปแบบให้ \(\Pi\) และค่าสถิติทดสอบเท่ากัน ต่างกันที่ \(\Gamma_i\)</div>
+
+<h3>การทดสอบ Johansen</h3>
+<p>จำนวนเวกเตอร์ cointegration เท่ากับค่าลำดับชั้นของ \(\Pi\) วิธี Johansen ประมาณ VECM ด้วย maximum likelihood และได้ค่าลักษณะเฉพาะ (eigenvalue) \(\hat\lambda_1\ge\cdots\ge\hat\lambda_d\) สำหรับทดสอบ \(H_0:r\le r_0\) ค่าสถิติ maximal eigenvalue และ trace คือ</p>
+<div class="formula">$$\lambda_{\max}(r_0)=-n\log(1-\hat\lambda_{r_0+1}),\qquad\lambda_{\text{trace}}(r_0)=-n\sum_{i=r_0+1}^{d}\log(1-\hat\lambda_i)$$</div>
+<p>ปฏิเสธ \(H_0\) เมื่อค่าสถิติมากกว่าค่าวิกฤต เริ่มทดสอบจาก \(r_0=0\) และเพิ่ม \(r_0\) ทีละหนึ่งจนกว่าจะไม่ปฏิเสธ ค่า \(r_0\) แรกที่ไม่ปฏิเสธคือค่าประมาณของ \(r\) ผลของ <code>ca.jo()</code> เรียง \(r_0\) จากมากไปน้อย จึงอ่านจากแถวล่างขึ้นบน</p>
+
+<h3>ตัวอย่าง 15.3 VECM ของอัตราผลตอบแทนพันธบัตร</h3>
+<div class="rcell" data-title="การทดสอบ Johansen กับอัตราผลตอบแทนห้าอนุกรม" data-h="200" data-params='[{"name":"K","label":"K (อันดับของ VAR)","min":2,"max":10,"step":1,"value":2}]'><textarea>
+dat <- Yields[, c("mo3", "mo6", "yr1", "yr2", "yr3")]
+jo <- ca.jo(dat, K = {{K}})
+summary(jo)
+sapply(c("10pct", "5pct", "1pct"), function(a) coint_rank(jo, a))
+</textarea></div>
+<p>ที่ระดับนัยสำคัญ 1%, 5% และ 10% ปฏิเสธ \(r\le2\) แต่ไม่ปฏิเสธ \(r\le3\) จึงสรุปว่า \(r=3\) ผลพิมพ์เวกเตอร์ออกมาห้าเวกเตอร์ แต่มีความหมายเฉพาะสามเวกเตอร์แรก เวกเตอร์ cointegration กำหนดได้โดยไม่นับการคูณด้วยค่าคงที่ที่ไม่ใช่ศูนย์ จึงปรับให้สมาชิกตัวแรกเท่ากับ 1 ได้</p>
+<div class="rcell" data-title="ผลรวมเชิงเส้นตามเวกเตอร์ทั้งห้า" data-w="860" data-h="520"><textarea>
+jo <- ca.jo(Yields[, -1]); Z <- as.matrix(Yields[, -1]) %*% jo$V
+par(mfrow = c(2, 3), mar = c(3, 3, 3, 1))
+for (j in 1:5) plot(Yields$date, Z[, j], type = "l", xlab = "", ylab = "",
+     main = paste0("vector ", j, "   lambda = ", signif(jo$lambda[j], 3)))
+A <- round(apply(Z, 2, function(z) acf(z, 250, plot = FALSE)$acf[c(2, 21, 251)]), 2)
+dimnames(A) <- list(c("lag 1", "lag 20", "lag 250"), paste("vector", 1:5)); A
+</textarea></div>
+<p>ผลรวมเชิงเส้นสามชุดแรกกลับสู่ค่าเฉลี่ยเร็วกว่าสองชุดหลังอย่างชัดเจน สอดคล้องกับ \(r=3\)</p>
+
+<h2>15.3 กลยุทธ์การซื้อขาย</h2>
+<p>อนุกรมราคาที่มี cointegration ใช้ทำ <b>statistical arbitrage</b> ได้ pure arbitrage ให้กำไรแน่นอน ส่วน statistical arbitrage ให้กำไรที่เพียงมีความเป็นไปได้สูง <b>Pairs trading</b> เป็นเทคนิคที่นิยม ใช้ราคาสินทรัพย์ที่มี cointegration เป็นคู่ มีขั้นตอนดังนี้</p>
+<ol>
+<li>ค้นหาคู่สินทรัพย์ที่มี cointegration</li>
+<li>คัดเลือกคู่ที่ยังทำกำไรได้หลังหักต้นทุนธุรกรรม (transaction costs)</li>
+<li>ออกแบบกลยุทธ์ซึ่งรวมถึงสัญญาณซื้อและขาย</li>
+</ol>
+<p>ความเสี่ยงที่ต้องพิจารณามีดังนี้</p>
+<ul>
+<li><b>ความเสี่ยงของตัวแบบ (model risk)</b> ตัวแบบ error correction อาจไม่ถูกต้อง</li>
+<li><b>พารามิเตอร์เปลี่ยน</b> แม้ตัวแบบถูกต้อง ค่าประมาณก็มาจากข้อมูลในอดีต และพารามิเตอร์อาจเปลี่ยนอย่างรวดเร็ว สาเหตุหนึ่งคือผู้ค้ารายอื่นค้นพบโอกาสเดียวกันและเข้าซื้อขาย</li>
+<li><b>ล้มละลายก่อนราคากลับสู่ค่าเฉลี่ย</b> ความเสี่ยงนี้สูงเป็นพิเศษ เพราะผู้ทำ statistical arbitrage มักใช้เงินกู้ในสัดส่วนสูง (leverage) ซึ่งขยายผลขาดทุนเมื่อราคาเบี่ยงเบนจากค่าเฉลี่ยมากขึ้นก่อนที่จะกลับเข้ามา</li>
+</ul>
+<div class="rcell" data-title="สัญญาณซื้อขายจาก spread ที่นิ่ง (ข้อมูลจำลอง)" data-h="380" data-params='[{"name":"phi","label":"φ ของ spread","min":0.8,"max":0.99,"step":0.01,"value":0.95},{"name":"k","label":"เปิดสถานะเมื่อ |z| ≥","min":0.5,"max":3,"step":0.25,"value":1.5},{"name":"cost","label":"ต้นทุนต่อรอบ (หน่วย SD)","min":0,"max":1,"step":0.1,"value":0.2}]'><textarea>
+set.seed(153)
+n <- 1000; phi <- {{phi}}; k <- {{k}}; cost <- {{cost}}
+z <- as.numeric(filter(rnorm(n)*sqrt(1 - phi^2), phi, "recursive"))   # spread ที่มี SD = 1
+pos <- 0; entry <- NA; pnl <- c(); tin <- tout <- c()
+for (t in 1:n) {
+  if (pos == 0 && abs(z[t]) >= k) { pos <- -sign(z[t]); entry <- z[t]; tin <- c(tin, t) }
+  else if (pos != 0 && pos*z[t] >= 0) { pnl <- c(pnl, pos*(z[t] - entry) - cost); tout <- c(tout, t); pos <- 0 }
+}
+plot(z, type = "l", xlab = "t", ylab = "spread (SD)"); abline(h = c(-k, 0, k), lty = c(2, 1, 2), col = "blue")
+points(tin, z[tin], pch = 19, col = "red"); points(tout, z[tout], pch = 19, col = "darkgreen")
+m <- length(tout)
+c(round_trips = m, total_profit = sum(pnl), mean_days_held = if (m) mean(tout - tin[seq_len(m)]) else NA)
+</textarea></div>
+<p>จุดสีแดงคือการเปิดสถานะ จุดสีเขียวคือการปิดสถานะเมื่อ spread ข้ามค่าเฉลี่ย เมื่อ \(\phi\) เข้าใกล้ 1 ระยะเวลาถือครองยาวขึ้นและจำนวนรอบลดลง เซลล์นี้ใช้ค่าเฉลี่ยและส่วนเบี่ยงเบนมาตรฐานที่ทราบค่าจริง จึงไม่สะท้อนความเสี่ยงของตัวแบบ</p>
+
+<h2>15.4 สรุป</h2>
+<p>อนุกรม I(1) หลายชุดมี cointegration เมื่อมีผลรวมเชิงเส้นที่นิ่ง การทดสอบ Phillips–Ouliaris ใช้ residual จากการถดถอยและต้องกำหนดตัวแปรตาม VECM ใช้กับอนุกรมทุกชุดอย่างสมมาตร แยกเวกเตอร์ cointegration \(\boldsymbol\beta\) ออกจากความเร็วในการปรับตัว \(\boldsymbol\alpha\) และการทดสอบ Johansen ระบุจำนวนเวกเตอร์ได้ การใช้ cointegration ในการซื้อขายมีความเสี่ยงจากตัวแบบ พารามิเตอร์ และเงินกู้</p>
+
+<h2>15.5 ปฏิบัติการ</h2>
+<div class="ex"><b>ปฏิบัติการ 15.1</b> (Problem 1) <code>midcapD.ts</code> มีผลตอบแทนแบบ log รายวันของหุ้นขนาดกลาง ใช้ 10 หุ้นแรก สร้างราคาจาก \(P_t=P_0\exp(r_1+\cdots+r_t)\) โดยให้ \(P_0=1\) ทุกหุ้น ราคาที่ได้ต่างจากราคาจริงเพียงตัวคูณคงที่ ซึ่งไม่กระทบจำนวนเวกเตอร์ cointegration พบเวกเตอร์ cointegration กี่เวกเตอร์
+<div class="rcell" data-title="ราคาหุ้น 10 ตัวจากผลตอบแทนสะสม" data-h="380"><textarea>
+x <- midcapD.ts[, 2:11]
+prices <- exp(apply(x, 2, cumsum))
+matplot(prices, type = "l", lty = 1, xlab = "day", ylab = "price (P0 = 1)")
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.1" data-save="15.1" data-h="420"><textarea>
+# ข้อมูล: prices จากเซลล์ด้านบน
+# ฟังก์ชันที่ใช้ได้: ca.jo(), summary(), coint_rank()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>ปฏิบัติการ 15.2</b> (Problem 2–3) <code>mk.zero2</code> มีอัตราผลตอบแทน zero-coupon รายเดือน 55 อายุ ใช้ 10 อายุแรก (ก) อายุเหล่านี้เป็นระยะสั้น ระยะกลาง ระยะยาว หรือผสมกัน (ข) พบเวกเตอร์ cointegration กี่เวกเตอร์ที่ระดับนัยสำคัญ 1%
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.2" data-save="15.2" data-h="420"><textarea>
+# ข้อมูล: mk.zero2 (คอลัมน์ 1 คือวันที่ คอลัมน์ 2 ถึง 11 คืออัตราผลตอบแทน 10 อายุแรก)
+# ฟังก์ชันที่ใช้ได้: names(), matplot(), ca.jo(), summary()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>ปฏิบัติการ 15.3</b> (Problem 4–6) แบบเรียนใช้ราคาปิดรายวันของหุ้น Coke และ Pepsi ค.ศ. 2007–2012 ซึ่งไม่มีในสื่อนี้ เซลล์นี้ใช้หุ้น <b>GM และ Ford</b> ค.ศ. 1987–2006 จาก <code>Stocks</code> แทน เพราะอยู่ในอุตสาหกรรมเดียวกัน (ก) จากกราฟ อนุกรมทั้งสองดูมี cointegration หรือไม่ (ข) ผลต่างของราคาดูนิ่งหรือไม่ (ค) ใช้การทดสอบ Johansen แล้วสรุปผล
+<div class="rcell" data-title="ราคาปรับปรุงของ GM และ Ford และผลต่าง" data-h="520"><textarea>
+pair <- Stocks[, c("GM", "F")]
+par(mfrow = c(2, 1), mar = c(3, 4, 2, 1))
+matplot(Stocks$date, pair, type = "l", lty = 1, col = 1:2, xaxt = "n", xlab = "", ylab = "adjusted price", main = "GM (black), Ford (red)")
+axis.Date(1, Stocks$date)
+plot(Stocks$date, pair$GM - pair$F, type = "l", xlab = "", ylab = "", main = "GM - Ford")
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.3" data-save="15.3" data-h="420"><textarea>
+# ข้อมูล: pair จากเซลล์ด้านบน
+# ฟังก์ชันที่ใช้ได้: ca.jo(), summary(), po.test(), acf()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>ปฏิบัติการ 15.4</b> (Problem 7–8) ใช้ราคาปิดปรับปรุงรายวันของหุ้น 10 บริษัทใน <code>Stocks</code> ตั้งแต่ 2 มกราคม 1987 ถึง 1 กันยายน 2006 (ก) อนุกรมทั้ง 10 มี cointegration หรือไม่ ค่าลำดับชั้นและเวกเตอร์ cointegration คืออะไร (ข) ทดสอบซ้ำด้วย <code>K = 8</code> ผลเปลี่ยนหรือไม่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.4" data-save="15.4" data-h="420"><textarea>
+# ข้อมูล: Stocks (คอลัมน์ 1 คือวันที่ คอลัมน์ 2 ถึง 11 คือราคา)
+# ฟังก์ชันที่ใช้ได้: matplot(), ca.jo(), summary()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>ปฏิบัติการ 15.5</b> (Problem 9–12) กองทุนถือพอร์ตมูลค่า 1,000,000 ดอลลาร์ ใช้เงินของกองทุน 50,000 และเงินกู้ 950,000 ราคาพอร์ตเป็น AR(1)
+<div class="formula">$$(P_t-\mu)=\phi(P_{t-1}-\mu)+\epsilon_t,\qquad\mu=1{,}030{,}000,\quad\phi=0.99,\quad\sigma_\epsilon=5{,}000$$</div>
+กองทุนขายเมื่อสิ้นวันแรกที่ราคาไม่ต่ำกว่า 1,020,000 (กำไรอย่างน้อย 20,000) หรือต่ำกว่า 950,000 (ขาดทุนอย่างน้อย 50,000) จำลอง 10,000 ครั้งแล้วตอบคำถาม (ก) กำไรคาดหมาย (ข) ความน่าจะเป็นที่ต้องขายขาดทุน (ค) ระยะเวลาเฉลี่ยก่อนขาย (ง) ผลตอบแทนคาดหมายต่อปีจากเงินลงทุน 50,000
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.5" data-save="15.5" data-h="420"><textarea>
+# ฟังก์ชันที่ใช้ได้: rnorm(), while, mean(), hist()
+# ใช้ set.seed() เพื่อให้ผลทำซ้ำได้
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<h2>15.6 แบบฝึกหัด</h2>
+<div class="ex"><b>แบบฝึกหัด 15.A</b> (ข้อ 1) แสดงว่า (15.4) ทำให้ \(Y_{1,t}-\lambda Y_{2,t}\) เป็นกระบวนการ AR(1) ที่มีสัมประสิทธิ์ \(1+\phi_1-\lambda\phi_2\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.A" data-save="15.A" data-h="420"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 15.B</b> (ข้อ 2) (15.2) และ (15.3) ไม่มีค่าคงที่ \(Y_{1,t}-\lambda Y_{2,t}\) จึงมีค่าเฉลี่ยศูนย์ จงเพิ่มค่าคงที่และแสดงว่าค่าคงที่กำหนดค่าเฉลี่ยของ \(Y_{1,t}-\lambda Y_{2,t}\) อย่างไร
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.B" data-save="15.B" data-h="420"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+# หากต้องการตรวจด้วยการจำลอง ฟังก์ชันที่ใช้ได้: rnorm(), filter(), mean()
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 15.C</b> (ข้อ 3) ตรวจว่า \(Y_{1,t}-\lambda Y_{2,t}\) ในตัวอย่าง 15.2 นิ่ง
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.C" data-save="15.C" data-h="420"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 15.D</b> (ข้อ 4) ให้ \(\boldsymbol Y_t=(Y_{1,t},Y_{2,t})'\) เป็น AR(1) สองตัวแปรในตัวอย่าง 15.2 \(\boldsymbol Y_t\) นิ่งหรือไม่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 15.D" data-save="15.D" data-h="420"><textarea>
+# เขียนวิธีทำเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+# ฟังก์ชันที่ใช้ได้: matrix(), eigen()
+</textarea></div></div>
